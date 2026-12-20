@@ -25,7 +25,15 @@ func pathConfig(b *backend) *framework.Path {
 			},
 			"notifier_config": {
 				Type:        framework.TypeMap,
-				Description: "Opaque provider settings map. The provider factory validates its own keys.",
+				Description: "Opaque provider settings map, merged on update. Secret keys are write-only; clear_<key> removes one. The provider factory validates its own keys.",
+			},
+			"ca_cert": {
+				Type:        framework.TypeString,
+				Description: "Optional PEM CA bundle added to system roots for outbound notifier calls.",
+			},
+			"tls_server_name": {
+				Type:        framework.TypeString,
+				Description: "Optional TLS server name override for outbound notifier calls.",
 			},
 		},
 		Operations: map[logical.Operation]framework.OperationHandler{
@@ -56,10 +64,15 @@ func (b *backend) handleConfigRead(ctx context.Context, req *logical.Request, d 
 	}
 	return &logical.Response{
 		Data: map[string]interface{}{
-			"token_policies":  cfg.TokenPolicies,
-			"token_ttl":       cfg.TokenTTLSeconds,
-			"notifier_type":   cfg.effectiveNotifierType(),
-			"notifier_config": cfg.NotifierConfig,
+			"token_policies": cfg.TokenPolicies,
+			"token_ttl":      cfg.TokenTTLSeconds,
+			"notifier_type":  cfg.effectiveNotifierType(),
+			// Secret values never leave storage through a
+			// read; *_set booleans report presence (#14).
+			"notifier_config": redactNotifierConfig(
+				declaredSecretKeys(cfg.effectiveNotifierType()), cfg.NotifierConfig),
+			"ca_cert":         cfg.CACert,
+			"tls_server_name": cfg.TLSServerName,
 		},
 	}, nil
 }
@@ -82,7 +95,22 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 		cfg.NotifierType = v.(string)
 	}
 	if v, ok := d.GetOk("notifier_config"); ok {
-		cfg.NotifierConfig = v.(map[string]interface{})
+		// Merge, do not replace. An omitted secret keeps its
+		// stored value; clear_<key> removes one explicitly.
+		cfg.NotifierConfig = mergeNotifierConfig(
+			declaredSecretKeys(cfg.effectiveNotifierType()),
+			cfg.NotifierConfig, v.(map[string]interface{}))
+	}
+	if v, ok := d.GetOk("ca_cert"); ok {
+		cfg.CACert = v.(string)
+	}
+	if v, ok := d.GetOk("tls_server_name"); ok {
+		cfg.TLSServerName = v.(string)
+	}
+	// Reject a bad CA bundle at write time, not at first
+	// notification.
+	if _, err := buildHTTPClient(cfg); err != nil {
+		return logical.ErrorResponse(err.Error()), nil
 	}
 	// Run the provider factory before storing, so a bad
 	// provider configuration is rejected at write time. The
