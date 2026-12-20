@@ -93,6 +93,23 @@ type mountConfig struct {
 
 	// TokenTTLSeconds bounds issued token lifetime.
 	TokenTTLSeconds int64 `json:"token_ttl_seconds"`
+
+	// NotifierType names the registered provider. Empty means
+	// DefaultNotifierType.
+	NotifierType string `json:"notifier_type"`
+
+	// NotifierConfig is the opaque provider settings map. The
+	// core config struct and handlers name no provider and no
+	// provider keys; each factory validates its own keys.
+	// Decision recorded on #2 before this code landed.
+	NotifierConfig map[string]interface{} `json:"notifier_config"`
+}
+
+func (c *mountConfig) effectiveNotifierType() string {
+	if c == nil || c.NotifierType == "" {
+		return DefaultNotifierType
+	}
+	return c.NotifierType
 }
 
 func (c *mountConfig) tokenTTL() time.Duration {
