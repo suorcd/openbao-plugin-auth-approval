@@ -39,6 +39,21 @@ builds:
     ldflags:
       - -s -w
 
+  # The MCP proxy ships in the same release too.
+  - id: mcp
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    main: ./cmd/bao-approval-mcp
+    binary: bao-approval-mcp
+    ldflags:
+      - -s -w
+
 archives:
   - id: plugin
     ids: [plugin]
@@ -53,6 +68,15 @@ archives:
     formats: ['tar.gz']
     name_template: >-
       bao-approval-helper_
+      {{- title .Os }}_
+      {{- if eq .Arch "amd64" }}x86_64
+      {{- else }}{{ .Arch }}{{ end }}
+
+  - id: mcp
+    ids: [mcp]
+    formats: ['tar.gz']
+    name_template: >-
+      bao-approval-mcp_
       {{- title .Os }}_
       {{- if eq .Arch "amd64" }}x86_64
       {{- else }}{{ .Arch }}{{ end }}
@@ -76,7 +100,8 @@ release:
 
     This release contains the OpenBao auth plugin binary for
     human-in-the-loop approval of agent logins. It also
-    contains the bao-approval-helper client binary.
+    contains the bao-approval-helper client binary and
+    the bao-approval-mcp proxy binary.
 
     Read SECURITY.md before you deploy it. OpenBao must run
     only on a private mesh or LAN. Never put it on the open web.
