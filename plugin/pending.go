@@ -12,11 +12,26 @@ import (
 // pendingEntry is one login request that waits for a decision.
 // The decision channel has a buffer of one.
 // The buffer lets the callback finish without a reader.
+// decision is one approver decision. The review page can
+// lower the lifetime or force one use. It can never raise
+// a limit past the resolved scope.
+type decision struct {
+	approved       bool
+	ttlOverride    time.Duration
+	forceSingleUse bool
+}
+
 type pendingEntry struct {
 	id        string
 	agentID   string
 	createdAt time.Time
-	decision  chan bool
+	decision  chan decision
+
+	// request is the approval request for the review page.
+	request ApprovalRequest
+
+	// expiresAt bounds the pending lifetime.
+	expiresAt time.Time
 
 	// secret is the per-request capability secret.
 	// It never leaves this process in raw form.
@@ -108,7 +123,7 @@ func (s *pendingStore) decideVerified(id, token string, approved bool) bool {
 	if !ok {
 		return false
 	}
-	entry.decision <- approved
+	entry.decision <- decision{approved: approved}
 	return true
 }
 
@@ -139,7 +154,7 @@ func (s *pendingStore) decide(id string, approved bool) bool {
 	if !ok {
 		return false
 	}
-	entry.decision <- approved
+	entry.decision <- decision{approved: approved}
 	return true
 }
 

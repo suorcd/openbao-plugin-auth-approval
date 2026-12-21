@@ -37,6 +37,20 @@ type VerifiedScope struct {
 	// when Enrolled is true. It is server-verified then.
 	AgentID string
 
+	// ScopeName is the requested scope profile name.
+	// It is empty for a login without a scope.
+	ScopeName string
+
+	// ScopeTitle is the human-readable scope title.
+	ScopeTitle string
+
+	// ScopeDescription is the plain scope summary.
+	ScopeDescription string
+
+	// TokenNumUses is the issued token use limit.
+	// Zero means no limit.
+	TokenNumUses int
+
 	// RemoteAddr is the peer address host, with no port.
 	// It is the Nebula overlay address of the caller.
 	// Forwarded headers are ignored in the alpha release.
@@ -184,6 +198,15 @@ func FormatPrompt(req ApprovalRequest) string {
 			strings.Join(req.Verified.GrantedPolicies, ", "))
 	} else {
 		b.WriteString("Policies on approval: none configured\n")
+	}
+	if req.Verified.ScopeName != "" {
+		fmt.Fprintf(&b, "Scope: %s (%s)\n", req.Verified.ScopeTitle, req.Verified.ScopeName)
+		if req.Verified.ScopeDescription != "" {
+			fmt.Fprintf(&b, "Scope summary: %s\n", req.Verified.ScopeDescription)
+		}
+	}
+	if req.Verified.TokenNumUses > 0 {
+		fmt.Fprintf(&b, "Token uses: %d (each request uses one, including lookup-self)\n", req.Verified.TokenNumUses)
 	}
 	if req.Verified.TokenTTL > 0 {
 		fmt.Fprintf(&b, "Token lifetime: %s\n", req.Verified.TokenTTL)

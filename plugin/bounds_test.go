@@ -102,7 +102,7 @@ func TestPendingCapUnderRace(t *testing.T) {
 			defer wg.Done()
 			entry := &pendingEntry{
 				id:       string(rune('a'+n%26)) + string(rune('0'+n/26)),
-				decision: make(chan bool, 1),
+				decision: make(chan decision, 1),
 			}
 			added <- store.addBounded(entry, 16)
 		}(i)

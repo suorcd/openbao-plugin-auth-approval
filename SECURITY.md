@@ -136,3 +136,12 @@ Do not open a public issue for a vulnerability.
 Give steps that reproduce the problem.
 Give the plugin version and the OpenBao version.
 We reply on the private report thread.
+
+## Scope profiles
+
+A scope is an admin-defined preset of policies and limits.
+Only an enrolled agent with the scope in `allowed_scopes`
+can request it. The check runs before any notification.
+The lifetime cap and use limit come from the scope.
+The caller cannot raise either limit.
+Scope administration needs a root token or sudo capability.
