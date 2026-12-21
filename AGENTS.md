@@ -61,6 +61,20 @@ Use two mounts for two policy tiers in version 0.1.0.
 
 ## Code rules
 
+Write the new test first for each feature.
+Run the new test.
+Show that it fails before the code change.
+This failing state is red.
+Then write the code.
+Run the test again.
+Show that it passes after the code change.
+This passing state is green.
+Put red and green evidence in the pull request.
+Give the test name.
+Give a short summary of the failing output.
+Give a short summary of the passing output.
+State clearly if a test came after the code.
+Do not claim red-first work that did not happen.
 Write tests with each change.
 Run `go build ./...` before you push.
 Run `go vet ./...` before you push.

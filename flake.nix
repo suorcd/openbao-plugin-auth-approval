@@ -68,6 +68,19 @@
                 enable-signup: false
                 EOF
                 export NTFY_CONFIG_FILE="$ntfyDir/server.yml"
+                # The auth file must exist before user commands.
+                # Start the server one time to create it.
+                ntfy serve --config="$NTFY_CONFIG_FILE" \
+                  > "$ntfyDir/server-first.log" 2>&1 &
+                firstPid=$!
+                for i in $(seq 1 50); do
+                  if curl -fs "http://127.0.0.1:$port/v1/health" > /dev/null; then
+                    break
+                  fi
+                  sleep 0.2
+                done
+                kill $firstPid
+                wait $firstPid 2>/dev/null || true
                 NTFY_PASSWORD="integration-test-password" \
                   ntfy user add --role=admin testuser
                 token="$(ntfy token add testuser | grep -o 'tk_[A-Za-z0-9]*' | head -n 1)"
