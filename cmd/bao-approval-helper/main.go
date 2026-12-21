@@ -26,6 +26,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -63,13 +64,59 @@ func (c *config) userAllowed(user string) bool {
 	return false
 }
 
+// Fixed config paths. The priv identity and the agent
+// identity are separate enrollments. The priv config and
+// token are root-only. The agent config and token are
+// readable by the agent user for kubectl and ssh. The
+// agent token must carry only those scopes. Server-side
+// roles enforce the rest. See nix/README.md.
+const (
+	privConfigPath  = "/etc/bao-approval-helper/config.json"
+	agentConfigPath = "/etc/bao-approval-helper/agent.json"
+)
+
+// resolveConfigPath picks the config file. Root and priv
+// read the fixed priv path only. A -config flag or the
+// BAO_APPROVAL_CONFIG value is a refusal, never a choice.
+// That refusal closes the mock-server bypass. An agent
+// user may point kubectl or ssh at another config file.
+func resolveConfigPath(sub, flagPath, envPath string, euid int) (string, error) {
+	if euid == 0 || sub == "priv" {
+		if flagPath != "" || envPath != "" {
+			return "", errors.New(
+				"priv config path is fixed: -config and BAO_APPROVAL_CONFIG are refused as root")
+		}
+		return privConfigPath, nil
+	}
+	if flagPath != "" {
+		return flagPath, nil
+	}
+	if envPath != "" {
+		return envPath, nil
+	}
+	return agentConfigPath, nil
+}
+
+// checkRootOwned requires root ownership. It also refuses
+// group or world write access. Root checks the config
+// file, its parent directory, the token file, the CA
+// file, and the command before it trusts any of them.
+func checkRootOwned(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != 0 {
+		return fmt.Errorf("%s is not owned by root", path)
+	}
+	if info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%s is group or world writable", path)
+	}
+	return nil
+}
+
 func loadConfig(path string) (*config, error) {
-	if path == "" {
-		path = os.Getenv("BAO_APPROVAL_CONFIG")
-	}
-	if path == "" {
-		path = "/etc/bao-approval-helper/config.json"
-	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
@@ -277,6 +324,63 @@ func verifyClaims(meta map[string]string, digest, target string) error {
 	return nil
 }
 
+// verifyPrivClaims also checks the readable command and
+// the working directory. The approver sees both values
+// as verified claims, not as unverified reason text.
+func verifyPrivClaims(meta map[string]string, digest, target, command, cwd string) error {
+	if err := verifyClaims(meta, digest, target); err != nil {
+		return err
+	}
+	if meta["claim_command"] != command {
+		return errors.New("command does not match approved claim: refusing")
+	}
+	if meta["claim_cwd"] != cwd {
+		return errors.New("cwd does not match approved claim: refusing")
+	}
+	return nil
+}
+
+// openExeForExec opens the command before approval. It
+// returns the open file and a content hash. Only ELF
+// binaries run. A script interpreter would reopen the
+// path after approval and reopen the swap window.
+func openExeForExec(path string) (*os.File, string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, "", err
+	}
+	head := make([]byte, 4)
+	if _, err := io.ReadFull(f, head); err != nil ||
+		head[0] != 0x7f || string(head[1:]) != "ELF" {
+		f.Close()
+		return nil, "", fmt.Errorf("%s is not an ELF binary: priv refuses scripts", path)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		f.Close()
+		return nil, "", err
+	}
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil {
+		f.Close()
+		return nil, "", err
+	}
+	return f, hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+// verifyExeUnchanged rehashes the path after approval.
+// A swap during the approval wait refuses execution.
+func verifyExeUnchanged(path, wantHash string) error {
+	f, hash, err := openExeForExec(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if hash != wantHash {
+		return errors.New("command changed during approval: refusing")
+	}
+	return nil
+}
+
 // resolveExe returns the canonical absolute path of a
 // command. Symlinks resolve before the digest.
 func resolveExe(name string) (string, error) {
@@ -313,21 +417,49 @@ func runPriv(cfg *config, c *client, argv []string) error {
 	if len(argv) == 0 {
 		return errors.New("priv needs a command after --")
 	}
+	// Root trusts only root-owned files. Check the token
+	// file and the CA file before any prompt.
+	for _, path := range []string{cfg.AgentTokenFile, cfg.CACertFile} {
+		if path == "" {
+			continue
+		}
+		if err := checkRootOwned(path); err != nil {
+			return err
+		}
+	}
 	exe, err := resolveExe(argv[0])
 	if err != nil {
 		return fmt.Errorf("resolve command: %w", err)
 	}
+	if err := checkRootOwned(exe); err != nil {
+		return err
+	}
+	// Open the command before approval. Execution uses
+	// this open file, not the path. A swap of the path
+	// during the wait cannot change what runs. The hash
+	// recheck after approval refuses a changed file too.
+	exeFile, exeHash, err := openExeForExec(exe)
+	if err != nil {
+		return err
+	}
+	defer exeFile.Close()
 	host, _ := os.Hostname()
 	cwd, _ := os.Getwd()
 	digest := commandDigest(exe, argv, user, host, cwd)
+	command := strings.Join(append([]string{exe}, argv[1:]...), " ")
+	if len(command) > 512 || len(cwd) > 512 {
+		return errors.New("command or cwd is too long for a claim")
+	}
 	scope := cfg.PrivScope
 	if scope == "" {
 		scope = "priv"
 	}
 	token, err := c.login(scope, map[string]string{
 		"command_sha256": digest,
+		"command":        command,
+		"cwd":            cwd,
 		"target":         host,
-	}, "privilege command on "+host+": "+strings.Join(argv, " "))
+	}, "privilege command on "+host)
 	if err != nil {
 		return err
 	}
@@ -335,7 +467,10 @@ func runPriv(cfg *config, c *client, argv []string) error {
 	if err != nil {
 		return err
 	}
-	if err := verifyClaims(meta, digest, host); err != nil {
+	if err := verifyPrivClaims(meta, digest, host, command, cwd); err != nil {
+		return err
+	}
+	if err := verifyExeUnchanged(exe, exeHash); err != nil {
 		return err
 	}
 	env := []string{
@@ -347,7 +482,54 @@ func runPriv(cfg *config, c *client, argv []string) error {
 	if term := os.Getenv("TERM"); term != "" {
 		env = append(env, "TERM="+term)
 	}
-	return syscall.Exec(exe, append([]string{exe}, argv[1:]...), env)
+	// Clear close-on-exec so the fd path stays valid.
+	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL,
+		exeFile.Fd(), syscall.F_SETFD, 0); errno != 0 {
+		return errno
+	}
+	fdPath := fmt.Sprintf("/proc/self/fd/%d", exeFile.Fd())
+	return syscall.Exec(fdPath, append([]string{exe}, argv[1:]...), env)
+}
+
+var (
+	sshPrincipalPattern = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
+	sshTargetPattern    = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
+)
+
+// validateSSHPrincipal refuses flag injection. A leading
+// hyphen could turn the destination into an ssh option.
+func validateSSHPrincipal(principal string) error {
+	if !sshPrincipalPattern.MatchString(principal) ||
+		strings.HasPrefix(principal, "-") {
+		return fmt.Errorf("ssh principal %q is not valid", principal)
+	}
+	return nil
+}
+
+// validateSSHTarget accepts a host name or an IP literal
+// in text form. It refuses options and whitespace.
+func validateSSHTarget(target string) error {
+	if net.ParseIP(target) != nil {
+		return nil
+	}
+	if !sshTargetPattern.MatchString(target) ||
+		strings.HasPrefix(target, "-") {
+		return fmt.Errorf("ssh target %q is not valid", target)
+	}
+	return nil
+}
+
+// sshArgs builds the ssh argument list. The bare -- ends
+// option parsing before the destination.
+func sshArgs(keyPath, certPath, principal, target string, rest []string) []string {
+	args := []string{
+		"-i", keyPath,
+		"-o", "CertificateFile=" + certPath,
+		"-o", "IdentitiesOnly=yes",
+		"--",
+		principal + "@" + target,
+	}
+	return append(args, rest...)
 }
 
 // makeSSHKeypair creates one ed25519 keypair in tmpfs
@@ -390,7 +572,13 @@ func makeSSHKeypair() (dir, keyPath, publicKey string, cleanup func(), err error
 // ssh as a child, then wipes the key material. The
 // helper signs, so command binding holds here. A token
 // holder signing alone could change force-command.
-func runSSH(cfg *config, c *client, principal, target string, sshArgs []string) error {
+func runSSH(cfg *config, c *client, principal, target string, rest []string) error {
+	if err := validateSSHPrincipal(principal); err != nil {
+		return err
+	}
+	if err := validateSSHTarget(target); err != nil {
+		return err
+	}
 	_, keyPath, publicKey, cleanup, err := makeSSHKeypair()
 	if err != nil {
 		return err
@@ -405,7 +593,8 @@ func runSSH(cfg *config, c *client, principal, target string, sshArgs []string) 
 		role = "agent"
 	}
 	token, err := c.login(scope, map[string]string{
-		"target": target,
+		"target":    target,
+		"principal": principal,
 	}, "ssh to "+target+" as "+principal)
 	if err != nil {
 		return err
@@ -428,20 +617,27 @@ func runSSH(cfg *config, c *client, principal, target string, sshArgs []string) 
 	if err := os.WriteFile(certPath, []byte(signed+"\n"), 0o600); err != nil {
 		return err
 	}
-	args := append([]string{
-		"-i", keyPath,
-		"-o", "CertificateFile=" + certPath,
-		"-o", "IdentitiesOnly=yes",
-		principal + "@" + target,
-	}, sshArgs...)
-	cmd := exec.Command("ssh", args...)
+	cmd := exec.Command("ssh",
+		sshArgs(keyPath, certPath, principal, target, rest)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
 }
 
 func main() {
-	fs := flag.NewFlagSet("bao-approval-helper", flag.ExitOnError)
-	configPath := fs.String("config", "", "config file path")
+	if err := run(os.Args[1:], os.Geteuid()); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			os.Exit(exitErr.ExitCode())
+		}
+		fatal(err)
+	}
+}
+
+// run is main with injectable arguments and user id.
+// Tests drive the root refusal paths through it.
+func run(args []string, euid int) error {
+	fs := flag.NewFlagSet("bao-approval-helper", flag.ContinueOnError)
+	configPath := fs.String("config", "", "config file path, agent subcommands only")
 	scope := fs.String("scope", "", "scope override")
 	role := fs.String("role", "", "role override")
 	principal := fs.String("principal", "", "ssh principal")
@@ -451,7 +647,6 @@ func main() {
 	}
 	// Flags may sit before or after the subcommand name
 	// in kubectl exec config. Parse in two passes.
-	args := os.Args[1:]
 	var rest []string
 	for i, arg := range args {
 		if arg == "kubectl" || arg == "priv" || arg == "ssh" {
@@ -460,10 +655,12 @@ func main() {
 			break
 		}
 	}
-	_ = fs.Parse(args)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
 	if len(rest) == 0 {
 		fs.Usage()
-		os.Exit(2)
+		return errors.New("a subcommand is required")
 	}
 	sub, subArgs := rest[0], rest[1:]
 	// Second pass for flags after the subcommand, until
@@ -475,23 +672,43 @@ func main() {
 			break
 		}
 		if strings.HasPrefix(subArgs[i], "-") {
-			_ = fs.Parse(subArgs[i:])
+			if err := fs.Parse(subArgs[i:]); err != nil {
+				return err
+			}
 			positional = append(positional, fs.Args()...)
 			break
 		}
 		positional = append(positional, subArgs[i:]...)
 		break
 	}
-	if os.Geteuid() == 0 && sub != "priv" {
-		fatal(errors.New("only priv may run as root"))
+	if euid == 0 && sub != "priv" {
+		return errors.New("only priv may run as root")
 	}
-	cfg, err := loadConfig(*configPath)
+	if euid == 0 && (*scope != "" || *role != "" || *principal != "") {
+		return errors.New("priv scope comes from the fixed config: override flags are refused as root")
+	}
+	// Resolve the config path before any file read. Root
+	// and priv get the fixed path or a refusal.
+	path, err := resolveConfigPath(sub, *configPath,
+		os.Getenv("BAO_APPROVAL_CONFIG"), euid)
 	if err != nil {
-		fatal(err)
+		return err
+	}
+	if euid == 0 {
+		if err := checkRootOwned(path); err != nil {
+			return err
+		}
+		if err := checkRootOwned(filepath.Dir(path)); err != nil {
+			return err
+		}
+	}
+	cfg, err := loadConfig(path)
+	if err != nil {
+		return err
 	}
 	c, err := newClient(cfg)
 	if err != nil {
-		fatal(err)
+		return err
 	}
 	switch sub {
 	case "kubectl":
@@ -503,29 +720,22 @@ func main() {
 			r = cfg.KubernetesRole
 		}
 		if s == "" || r == "" {
-			fatal(errors.New("kubectl needs a scope and a role"))
+			return errors.New("kubectl needs a scope and a role")
 		}
 		out, err := c.kubectlCredential(s, r)
 		if err != nil {
-			fatal(err)
+			return err
 		}
 		fmt.Println(string(out))
 	case "priv":
-		if err := runPriv(cfg, c, positional); err != nil {
-			fatal(err)
-		}
+		return runPriv(cfg, c, positional)
 	case "ssh":
 		if *principal == "" || len(positional) == 0 {
-			fatal(errors.New("ssh needs -principal and a target host"))
+			return errors.New("ssh needs -principal and a target host")
 		}
-		if err := runSSH(cfg, c, *principal, positional[0], positional[1:]); err != nil {
-			var exitErr *exec.ExitError
-			if errors.As(err, &exitErr) {
-				os.Exit(exitErr.ExitCode())
-			}
-			fatal(err)
-		}
+		return runSSH(cfg, c, *principal, positional[0], positional[1:])
 	}
+	return nil
 }
 
 func fatal(err error) {
