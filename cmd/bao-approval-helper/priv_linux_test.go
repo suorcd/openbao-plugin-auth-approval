@@ -11,22 +11,27 @@ import (
 	"testing"
 )
 
+// TestFdExecTarget is the exec target. It does nothing.
+// A clean exit proves the fd exec reached this binary.
+func TestFdExecTarget(t *testing.T) {}
+
 // TestExecViaFdKeepsCloexec covers #58.
 // The exe fd keeps FD_CLOEXEC. No fd leaks to the child.
 // Exec through /proc/self/fd still works on Linux.
+// The test binary copies itself as the target, so the
+// test needs no /bin/true in a Nix sandbox.
 func TestExecViaFdKeepsCloexec(t *testing.T) {
 	if os.Getenv("BAO_TEST_FD_EXEC") == "1" {
-		exe := "/bin/true"
-		if _, err := os.Stat(exe); err != nil {
-			exe = "/usr/bin/true"
-		}
-		f, _, err := openExeForExec(exe)
+		f, _, err := openExeForExec(os.Getenv("BAO_TEST_FD_EXE"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		// This call replaces the child process image.
 		// A clean exit proves fd exec with cloexec set.
-		err = execViaFd(f, "true", []string{"true"},
+		err = execViaFd(f, "fd-target",
+			[]string{"fd-target",
+				"-test.run", "^TestFdExecTarget$",
+				"-test.count=1"},
 			[]string{"PATH=/usr/bin:/bin"})
 		t.Fatalf("execViaFd returned: %v", err)
 	}
@@ -34,11 +39,22 @@ func TestExecViaFdKeepsCloexec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trueExe := "/bin/true"
-	if _, err := os.Stat(trueExe); err != nil {
-		trueExe = "/usr/bin/true"
+	raw, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
 	}
-	f, _, err := openExeForExec(trueExe)
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "fd-target")
+	if err := os.WriteFile(target, raw, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := openExeForExec(target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +70,8 @@ func TestExecViaFdKeepsCloexec(t *testing.T) {
 	cmd := exec.Command(exe,
 		"-test.run", "^TestExecViaFdKeepsCloexec$",
 		"-test.count=1")
-	cmd.Env = append(os.Environ(), "BAO_TEST_FD_EXEC=1")
+	cmd.Env = append(os.Environ(),
+		"BAO_TEST_FD_EXEC=1", "BAO_TEST_FD_EXE="+target)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("fd exec child failed: %v\n%s", err, out)
