@@ -23,7 +23,7 @@
           # The default output holds both binaries.
           # CI builds it, so the helper cannot rot.
           default = pkgs.symlinkJoin {
-            name = "openbao-plugin-auth-approval-0.1.0";
+            name = "openbao-plugin-auth-approval-0.0.1-alpha.0";
             paths = [
               openbao-plugin-auth-approval
               bao-approval-helper
@@ -32,7 +32,7 @@
 
           bao-approval-helper = pkgs.buildGo127Module {
             pname = "bao-approval-helper";
-            version = "0.1.0";
+            version = "0.0.1-alpha.0";
             src = ./.;
             subPackages = [ "cmd/bao-approval-helper" ];
             inherit vendorHash;
@@ -49,7 +49,7 @@
 
           openbao-plugin-auth-approval =
             let
-              version = "0.1.0";
+              version = "0.0.1-alpha.0";
             in
             pkgs.buildGo127Module {
               pname = "openbao-plugin-auth-approval";

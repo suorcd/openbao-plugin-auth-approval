@@ -86,6 +86,7 @@ type ttlOption struct {
 var reviewTemplate = template.Must(template.New("review").Parse(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>Approval request</title>` + reviewCSS + `</head><body>
 <h1>Approval request</h1>
 <div class="card verified">
@@ -120,8 +121,8 @@ var reviewTemplate = template.Must(template.New("review").Parse(`<!DOCTYPE html>
 <select name="ttl_seconds">
 {{range .TTLOptions}}<option value="{{.Seconds}}">{{.Label}}</option>{{end}}
 </select></label></p>
-<p><label><input type="checkbox" name="force_single_use" value="true">
-Force single use</label></p>
+{{if not .SingleUse}}<p><label><input type="checkbox" name="force_single_use" value="true">
+Force single use</label></p>{{end}}
 <p>
 <button type="submit" name="action" value="approve">Approve</button>
 <button type="submit" name="action" value="deny">Deny</button>
@@ -132,6 +133,7 @@ Force single use</label></p>
 var confirmationTemplate = template.Must(template.New("confirm").Parse(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>{{.}}</title>` + reviewCSS + `</head><body>
 <h1>{{.}}</h1>
 <p>You can close this page.</p>

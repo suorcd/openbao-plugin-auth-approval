@@ -49,7 +49,7 @@ nix build
 With Go:
 
 ```shell
-go build -o openbao-plugin-auth-approval ./cmd/openbao-plugin-auth-approval
+go build -ldflags "-X main.version=v0.0.1-alpha.0" -o openbao-plugin-auth-approval ./cmd/openbao-plugin-auth-approval
 ```
 
 A release tarball has the same binary name.
