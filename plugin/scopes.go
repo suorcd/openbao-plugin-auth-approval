@@ -273,18 +273,3 @@ func (b *backend) handleScopeDelete(ctx context.Context, req *logical.Request, d
 	}
 	return nil, nil
 }
-
-// parseClaims reads the claims map from a login request.
-// Each value must be a string. Full claim validation and
-// metadata stamping land with #21.
-func parseClaims(raw map[string]interface{}) (map[string]string, error) {
-	claims := map[string]string{}
-	for key, value := range raw {
-		str, ok := value.(string)
-		if !ok {
-			return nil, fmt.Errorf("claim %q must be a string", key)
-		}
-		claims[key] = str
-	}
-	return claims, nil
-}

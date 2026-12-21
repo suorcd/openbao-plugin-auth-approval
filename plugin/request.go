@@ -215,6 +215,12 @@ func FormatPrompt(req ApprovalRequest) string {
 		fmt.Fprintf(&b, "Source address: %s\n", req.Verified.RemoteAddr)
 	}
 	fmt.Fprintf(&b, "Request: %s\n", req.RequestID)
+	if len(req.Claims) > 0 {
+		b.WriteString("\nStructured claims. The caller supplied these values:\n")
+		for _, key := range sortedClaimKeys(req.Claims) {
+			fmt.Fprintf(&b, "%s = %s\n", key, req.Claims[key])
+		}
+	}
 	b.WriteString("\nUnverified caller text. The caller chose these values:\n")
 	if !req.Verified.Enrolled {
 		fmt.Fprintf(&b, "Agent (self-reported): %s\n", req.Caller.AgentID)
