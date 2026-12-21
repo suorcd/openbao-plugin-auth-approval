@@ -32,6 +32,9 @@ type backend struct {
 	// pending holds login requests that wait for a decision.
 	pending *pendingStore
 
+	// limiter paces unauthenticated login calls per caller.
+	limiter *rateLimiter
+
 	// ctx ends when Clean runs. It cancels waiting logins.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -48,7 +51,7 @@ func Factory(ctx context.Context, conf *logical.BackendConfig) (logical.Backend,
 
 func newBackend() *backend {
 	ctx, cancel := context.WithCancel(context.Background())
-	b := &backend{pending: newPendingStore(), ctx: ctx, cancel: cancel}
+	b := &backend{pending: newPendingStore(), limiter: newRateLimiter(), ctx: ctx, cancel: cancel}
 	b.Backend = &framework.Backend{
 		Help:           strings.TrimSpace(backendHelp),
 		BackendType:    logical.TypeCredential,
@@ -133,6 +136,10 @@ type mountConfig struct {
 	// TimeoutSeconds bounds one approval wait.
 	// Zero means the default timeout.
 	TimeoutSeconds int64 `json:"timeout_seconds"`
+
+	// MaxPending caps pending approval requests.
+	// Zero means the default cap.
+	MaxPending int64 `json:"max_pending"`
 }
 
 func (c *mountConfig) effectiveNotifierType() string {
@@ -160,6 +167,18 @@ func (c *mountConfig) approvalTimeout() time.Duration {
 		return defaultTimeoutSeconds * time.Second
 	}
 	return time.Duration(c.TimeoutSeconds) * time.Second
+}
+
+// defaultMaxPending caps pending requests by default.
+// The login path is unauthenticated. Each call sends one
+// notification. The cap bounds that cost.
+const defaultMaxPending = 16
+
+func (c *mountConfig) maxPending() int {
+	if c == nil || c.MaxPending <= 0 {
+		return defaultMaxPending
+	}
+	return int(c.MaxPending)
 }
 
 func (b *backend) loadConfig(ctx context.Context, s logical.Storage) (*mountConfig, error) {

@@ -39,6 +39,10 @@ func pathConfig(b *backend) *framework.Path {
 				Type:        framework.TypeDurationSecond,
 				Description: "Maximum approval wait in seconds. Zero means the default, below the default client timeout.",
 			},
+			"max_pending": {
+				Type:        framework.TypeInt,
+				Description: "Maximum pending approval requests. Zero means the default cap of 16.",
+			},
 			"tls_server_name": {
 				Type:        framework.TypeString,
 				Description: "Optional TLS server name override for outbound notifier calls.",
@@ -81,6 +85,7 @@ func (b *backend) handleConfigRead(ctx context.Context, req *logical.Request, d 
 				declaredSecretKeys(cfg.effectiveNotifierType()), cfg.NotifierConfig),
 			"callback_base_url": cfg.CallbackBaseURL,
 			"timeout_seconds":   cfg.TimeoutSeconds,
+			"max_pending":       cfg.MaxPending,
 			"ca_cert":           cfg.CACert,
 			"tls_server_name":   cfg.TLSServerName,
 		},
@@ -119,6 +124,9 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 	}
 	if v, ok := d.GetOk("timeout_seconds"); ok {
 		cfg.TimeoutSeconds = int64(v.(int))
+	}
+	if v, ok := d.GetOk("max_pending"); ok {
+		cfg.MaxPending = int64(v.(int))
 	}
 	if v, ok := d.GetOk("ca_cert"); ok {
 		cfg.CACert = v.(string)
