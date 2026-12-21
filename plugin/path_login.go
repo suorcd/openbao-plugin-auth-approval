@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -302,6 +303,10 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		authTemplate.Alias = &logical.Alias{Name: agent.Name}
 	}
 	entry.authTemplate = authTemplate
+	if agent != nil {
+		entry.enrolledName = agent.Name
+		entry.enrolledTokenHash = agent.TokenHash
+	}
 	entry.state = "pending"
 	notifier, err := b.newNotifier(cfg)
 	if err != nil {
@@ -341,6 +346,12 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	case dec := <-entry.decision:
 		if !dec.approved {
 			return nil, logical.ErrPermissionDenied
+		}
+		// The agent record may have changed in the wait.
+		// A disable, delete, or rotation stops the mint.
+		if err := b.recheckEnrolled(ctx, req.Storage,
+			entry.enrolledName, entry.enrolledTokenHash); err != nil {
+			return logical.ErrorResponse(err.Error()), nil
 		}
 		return &logical.Response{Auth: applyDecision(authTemplate, dec)}, nil
 	case <-timer.C:
@@ -547,19 +558,46 @@ func pathPoll(b *backend) *framework.Path {
 // handlePoll returns pending, or one terminal result.
 // An unknown id polls as expired. No internals leak.
 func (b *backend) handlePoll(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
-	state, auth, found, tokenOK := b.pending.collectPoll(
+	result := b.pending.collectPoll(
 		d.Get("request_id").(string), d.Get("poll_token").(string))
-	if found && !tokenOK {
+	if result.found && !result.tokenOK {
 		return logical.ErrorResponse("poll token refused"), nil
 	}
-	if !found {
+	if !result.found {
 		return &logical.Response{Data: map[string]interface{}{
 			"status": "expired"}}, nil
 	}
 	resp := &logical.Response{Data: map[string]interface{}{
-		"status": state}}
-	if state == "approved" {
-		resp.Auth = auth
+		"status": result.state}}
+	if result.state == "approved" {
+		// Approval may predate an agent disable, delete,
+		// or rotation. Recheck before the mint.
+		if err := b.recheckEnrolled(ctx, req.Storage,
+			result.enrolledName, result.enrolledTokenHash); err != nil {
+			return logical.ErrorResponse(err.Error()), nil
+		}
+		resp.Auth = result.auth
 	}
 	return resp, nil
+}
+
+// recheckEnrolled reloads the agent record at issuance.
+// The record must exist, stay enabled, and keep the
+// token hash from login time. An empty name means the
+// login had no enrolled agent. Then there is no check.
+func (b *backend) recheckEnrolled(ctx context.Context, s logical.Storage, name, tokenHash string) error {
+	if name == "" {
+		return nil
+	}
+	agent, err := b.loadAgent(ctx, s, name)
+	if err != nil {
+		return err
+	}
+	if agent == nil || agent.Disabled ||
+		subtle.ConstantTimeCompare(
+			[]byte(agent.TokenHash), []byte(tokenHash)) != 1 {
+		return errors.New(
+			"enrolled agent changed since approval: token refused")
+	}
+	return nil
 }
