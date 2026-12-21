@@ -1,0 +1,787 @@
+// Command bao-approval-mcp is a standalone MCP proxy
+// for the approval plugin (#71). MCP is the Model
+// Context Protocol. Agents call tools over MCP. The
+// proxy asks a human to approve one scoped token. The
+// proxy spends the token itself. The agent never sees
+// the enrollment token or the issued token.
+//
+// Run it on k3s on the Nebula mesh only. Never put it
+// on the open web. See deploy/README.md.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// config is the proxy configuration file. It holds no
+// secret value. It names secret files instead.
+type config struct {
+	Listen     string        `json:"listen"`
+	BaoAddr    string        `json:"bao_addr"`
+	Mount      string        `json:"mount"`
+	CACertFile string        `json:"ca_cert_file"`
+	TLSCert    string        `json:"tls_cert_file"`
+	TLSKey     string        `json:"tls_key_file"`
+	ClientCA   string        `json:"client_ca_file"`
+	Agents     []agentConfig `json:"agents"`
+}
+
+// agentConfig binds one MCP credential to one enrolled
+// agent. The credential hash is hex SHA-256. A
+// credential file is also allowed. The file holds the
+// raw credential. The proxy hashes it at start.
+type agentConfig struct {
+	Name                string   `json:"name"`
+	CredentialSHA256    string   `json:"credential_sha256"`
+	CredentialFile      string   `json:"credential_file"`
+	EnrollmentTokenFile string   `json:"enrollment_token_file"`
+	AllowedScopes       []string `json:"allowed_scopes"`
+	MaxConcurrent       int      `json:"max_concurrent"`
+	RatePerMinute       int      `json:"rate_per_minute"`
+}
+
+type agent struct {
+	cfg      agentConfig
+	credHash [32]byte
+	mu       sync.Mutex
+	pending  int
+	window   time.Time
+	count    int
+}
+
+// allow enforces the per-agent rate limit. It counts
+// requests in one rolling minute window.
+func (a *agent) allow(now time.Time) bool {
+	limit := a.cfg.RatePerMinute
+	if limit <= 0 {
+		limit = 10
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if now.Sub(a.window) >= time.Minute {
+		a.window = now
+		a.count = 0
+	}
+	if a.count >= limit {
+		return false
+	}
+	a.count++
+	return true
+}
+
+func (a *agent) reserve() bool {
+	max := a.cfg.MaxConcurrent
+	if max <= 0 {
+		max = 2
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.pending >= max {
+		return false
+	}
+	a.pending++
+	return true
+}
+
+func (a *agent) release() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.pending > 0 {
+		a.pending--
+	}
+}
+
+func (a *agent) scopeAllowed(scope string) bool {
+	for _, s := range a.cfg.AllowedScopes {
+		if s == scope {
+			return true
+		}
+	}
+	return false
+}
+
+// handleEntry is one approval request in the proxy.
+// The poll token and issued token stay in the proxy.
+// The agent sees only the handle and the status.
+type handleEntry struct {
+	agent     string
+	scope     string
+	requestID string
+	pollToken string
+	status    string
+	token     string
+	created   time.Time
+	done      bool
+}
+
+type server struct {
+	cfg     *config
+	agents  map[string]*agent
+	http    *http.Client
+	audit   io.Writer
+	auditMu sync.Mutex
+	mu      sync.Mutex
+	handles map[string]*handleEntry
+	now     func() time.Time
+}
+
+func newServer(cfg *config, audit io.Writer) (*server, error) {
+	if cfg.Mount == "" {
+		cfg.Mount = "auth/approval"
+	}
+	u, err := url.Parse(cfg.BaoAddr)
+	if err != nil || u.Host == "" {
+		return nil, fmt.Errorf("bao_addr %q is not a valid URL", cfg.BaoAddr)
+	}
+	if u.Scheme != "https" {
+		ip := net.ParseIP(u.Hostname())
+		if u.Scheme != "http" || ip == nil || !ip.IsLoopback() {
+			return nil, errors.New("bao_addr must use https, or http on loopback only")
+		}
+	}
+	if len(cfg.Agents) == 0 {
+		return nil, errors.New("config needs at least one agent")
+	}
+	transport := &http.Transport{
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+	}
+	if cfg.CACertFile != "" {
+		pemBytes, err := os.ReadFile(cfg.CACertFile)
+		if err != nil {
+			return nil, fmt.Errorf("read ca_cert_file: %w", err)
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM(pemBytes) {
+			return nil, errors.New("ca_cert_file holds no certificate")
+		}
+		transport.TLSClientConfig.RootCAs = pool
+	}
+	s := &server{
+		cfg: cfg, agents: map[string]*agent{}, audit: audit,
+		http:    &http.Client{Transport: transport, Timeout: 30 * time.Second},
+		handles: map[string]*handleEntry{}, now: time.Now,
+	}
+	for _, ac := range cfg.Agents {
+		if ac.Name == "" || ac.EnrollmentTokenFile == "" {
+			return nil, errors.New("each agent needs name and enrollment_token_file")
+		}
+		if _, dup := s.agents[ac.Name]; dup {
+			return nil, fmt.Errorf("duplicate agent %q", ac.Name)
+		}
+		a := &agent{cfg: ac}
+		switch {
+		case ac.CredentialSHA256 != "":
+			raw, err := hex.DecodeString(ac.CredentialSHA256)
+			if err != nil || len(raw) != 32 {
+				return nil, fmt.Errorf("agent %q credential_sha256 is not hex SHA-256", ac.Name)
+			}
+			copy(a.credHash[:], raw)
+		case ac.CredentialFile != "":
+			raw, err := os.ReadFile(ac.CredentialFile)
+			if err != nil {
+				return nil, fmt.Errorf("read credential file: %w", err)
+			}
+			a.credHash = sha256.Sum256([]byte(strings.TrimSpace(string(raw))))
+		default:
+			return nil, fmt.Errorf("agent %q needs credential_sha256 or credential_file", ac.Name)
+		}
+		s.agents[ac.Name] = a
+	}
+	return s, nil
+}
+
+// authenticate maps a bearer credential to one agent.
+// It compares hashes in constant time. Identity comes
+// from the credential. It never comes from arguments.
+func (s *server) authenticate(cred string) *agent {
+	if cred == "" {
+		return nil
+	}
+	sum := sha256.Sum256([]byte(cred))
+	var found *agent
+	for _, a := range s.agents {
+		if subtle.ConstantTimeCompare(sum[:], a.credHash[:]) == 1 {
+			found = a
+		}
+	}
+	return found
+}
+
+// auditLog writes one structured audit line. It never
+// writes a token, a credential, a reason, or a claim
+// value. Claim keys only.
+func (s *server) auditLog(event string, a *agent, scope, handle, status string) {
+	if s.audit == nil {
+		return
+	}
+	name := ""
+	if a != nil {
+		name = a.cfg.Name
+	}
+	line, _ := json.Marshal(map[string]interface{}{
+		"time": s.now().UTC().Format(time.RFC3339), "event": event,
+		"agent": name, "scope": scope, "handle": handle, "status": status,
+	})
+	s.auditMu.Lock()
+	defer s.auditMu.Unlock()
+	_, _ = s.audit.Write(append(line, '\n'))
+}
+
+// baoDo sends one OpenBao API request.
+func (s *server) baoDo(method, path, token string, body interface{}) (map[string]interface{}, error) {
+	var reader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		reader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method,
+		strings.TrimRight(s.cfg.BaoAddr, "/")+"/v1/"+path, reader)
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		req.Header.Set("X-Vault-Token", token)
+	}
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, fmt.Errorf("openbao %s %s: status %d", method, path, resp.StatusCode)
+	}
+	out := map[string]interface{}{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return nil, fmt.Errorf("parse openbao reply: %w", err)
+		}
+	}
+	return out, nil
+}
+
+var (
+	scopeRe = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,64}$`)
+	pathRe  = regexp.MustCompile(`^[a-zA-Z0-9._/-]{1,256}$`)
+)
+
+func randomHandle() (string, error) {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(raw), nil
+}
+
+// toolRequestApproval starts one async approval login.
+func (s *server) toolRequestApproval(a *agent, args map[string]interface{}) (map[string]interface{}, error) {
+	scope, _ := args["scope"].(string)
+	reason, _ := args["reason"].(string)
+	if !scopeRe.MatchString(scope) {
+		return nil, errors.New("scope is required and must be a plain name")
+	}
+	if !a.scopeAllowed(scope) {
+		s.auditLog("request_refused", a, scope, "", "scope_not_allowed")
+		return nil, errors.New("scope is not allowed for this agent")
+	}
+	if len(reason) > 256 {
+		return nil, errors.New("reason is too long")
+	}
+	claims := map[string]string{}
+	if raw, ok := args["claims"].(map[string]interface{}); ok {
+		if len(raw) > 8 {
+			return nil, errors.New("too many claims")
+		}
+		for k, v := range raw {
+			sv, ok := v.(string)
+			if !ok || len(sv) > 512 {
+				return nil, errors.New("claims must be short strings")
+			}
+			claims[k] = sv
+		}
+	}
+	if !a.allow(s.now()) {
+		s.auditLog("request_refused", a, scope, "", "rate_limited")
+		return nil, errors.New("rate limit: try again later")
+	}
+	if !a.reserve() {
+		s.auditLog("request_refused", a, scope, "", "concurrency_limit")
+		return nil, errors.New("too many pending requests for this agent")
+	}
+	tokenRaw, err := os.ReadFile(a.cfg.EnrollmentTokenFile)
+	if err != nil {
+		a.release()
+		return nil, errors.New("read enrollment token file failed")
+	}
+	body := map[string]interface{}{
+		"agent_id":    a.cfg.Name,
+		"agent_token": strings.TrimSpace(string(tokenRaw)),
+		"reason":      reason, "scope": scope, "async": true,
+	}
+	if len(claims) > 0 {
+		body["claims"] = claims
+	}
+	if ttl, ok := args["requested_ttl_seconds"].(float64); ok && ttl > 0 {
+		body["requested_ttl"] = int(ttl)
+	}
+	mount := strings.Trim(s.cfg.Mount, "/")
+	resp, err := s.baoDo(http.MethodPost, mount+"/login", "", body)
+	if err != nil {
+		a.release()
+		s.auditLog("request_failed", a, scope, "", "login_error")
+		return nil, errors.New("approval login failed")
+	}
+	data, _ := resp["data"].(map[string]interface{})
+	requestID, _ := data["request_id"].(string)
+	pollToken, _ := data["poll_token"].(string)
+	if requestID == "" || pollToken == "" {
+		a.release()
+		return nil, errors.New("approval login returned no request")
+	}
+	handle, err := randomHandle()
+	if err != nil {
+		a.release()
+		return nil, err
+	}
+	s.mu.Lock()
+	// Bound stored handles. Drop terminal entries first.
+	if len(s.handles) >= 1024 {
+		for k, e := range s.handles {
+			if e.done {
+				delete(s.handles, k)
+			}
+		}
+	}
+	if len(s.handles) >= 1024 {
+		s.mu.Unlock()
+		a.release()
+		return nil, errors.New("proxy handle store is full")
+	}
+	s.handles[handle] = &handleEntry{
+		agent: a.cfg.Name, scope: scope, requestID: requestID,
+		pollToken: pollToken, status: "pending", created: s.now(),
+	}
+	s.mu.Unlock()
+	s.auditLog("request", a, scope, handle, "pending")
+	return map[string]interface{}{"handle": handle, "status": "pending"}, nil
+}
+
+// lookupHandle returns one handle for its owner only.
+// Another agent sees the same error as a missing one.
+func (s *server) lookupHandle(a *agent, handle string) (*handleEntry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.handles[handle]
+	if !ok || e.agent != a.cfg.Name {
+		return nil, errors.New("handle not found")
+	}
+	return e, nil
+}
+
+// toolPollApproval polls one handle. On approval the
+// issued token stays in the proxy entry.
+func (s *server) toolPollApproval(a *agent, args map[string]interface{}) (map[string]interface{}, error) {
+	handle, _ := args["handle"].(string)
+	e, err := s.lookupHandle(a, handle)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	status, done := e.status, e.done
+	s.mu.Unlock()
+	if done {
+		return map[string]interface{}{"handle": handle, "status": status}, nil
+	}
+	mount := strings.Trim(s.cfg.Mount, "/")
+	resp, err := s.baoDo(http.MethodPost, mount+"/poll", "", map[string]interface{}{
+		"request_id": e.requestID, "poll_token": e.pollToken,
+	})
+	if err != nil {
+		return nil, errors.New("approval poll failed")
+	}
+	data, _ := resp["data"].(map[string]interface{})
+	newStatus, _ := data["status"].(string)
+	if newStatus == "" {
+		newStatus = "pending"
+	}
+	s.mu.Lock()
+	e.status = newStatus
+	if newStatus != "pending" {
+		e.done = true
+		e.pollToken = ""
+		if auth, ok := resp["auth"].(map[string]interface{}); ok {
+			e.token, _ = auth["client_token"].(string)
+		}
+	}
+	s.mu.Unlock()
+	if newStatus != "pending" {
+		a.release()
+	}
+	s.auditLog("poll", a, e.scope, handle, newStatus)
+	return map[string]interface{}{"handle": handle, "status": newStatus}, nil
+}
+
+// toolReadSecret spends the approved token inside the
+// proxy. It returns secret data only, never the token.
+func (s *server) toolReadSecret(a *agent, args map[string]interface{}) (map[string]interface{}, error) {
+	handle, _ := args["handle"].(string)
+	path, _ := args["path"].(string)
+	if !pathRe.MatchString(path) || strings.Contains(path, "..") ||
+		strings.HasPrefix(path, "/") {
+		return nil, errors.New("path must be a plain secret path")
+	}
+	e, err := s.lookupHandle(a, handle)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	token, status := e.token, e.status
+	s.mu.Unlock()
+	if status != "approved" || token == "" {
+		return nil, errors.New("handle is not approved")
+	}
+	resp, err := s.baoDo(http.MethodGet, path, token, nil)
+	if err != nil {
+		s.auditLog("read_secret", a, e.scope, handle, "error")
+		return nil, errors.New("read secret failed")
+	}
+	s.auditLog("read_secret", a, e.scope, handle, "ok")
+	return map[string]interface{}{"data": resp["data"]}, nil
+}
+
+func toolDefs() []map[string]interface{} {
+	str := map[string]interface{}{"type": "string"}
+	return []map[string]interface{}{
+		{
+			"name":        "request_approval",
+			"description": "Request human approval for one scope. Returns a handle. Poll the handle for the decision.",
+			"inputSchema": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"scope":                 str,
+					"reason":                str,
+					"claims":                map[string]interface{}{"type": "object"},
+					"requested_ttl_seconds": map[string]interface{}{"type": "number"},
+				},
+				"required": []string{"scope", "reason"},
+			},
+		},
+		{
+			"name":        "poll_approval",
+			"description": "Poll one approval handle. Status is pending, approved, denied, or expired.",
+			"inputSchema": map[string]interface{}{
+				"type":       "object",
+				"properties": map[string]interface{}{"handle": str},
+				"required":   []string{"handle"},
+			},
+		},
+		{
+			"name":        "read_secret",
+			"description": "Read one secret path with an approved handle. The token stays in the proxy.",
+			"inputSchema": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"handle": str, "path": str,
+				},
+				"required": []string{"handle", "path"},
+			},
+		},
+	}
+}
+
+type rpcRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+}
+
+// handleRPC serves one MCP JSON-RPC message for one
+// authenticated agent. It returns nil for notifications.
+func (s *server) handleRPC(a *agent, raw []byte) []byte {
+	var req rpcRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return rpcError(nil, -32700, "parse error")
+	}
+	if len(req.ID) == 0 {
+		return nil // notification, for example initialized
+	}
+	switch req.Method {
+	case "initialize":
+		var params struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		_ = json.Unmarshal(req.Params, &params)
+		version := params.ProtocolVersion
+		if version != "2024-11-05" && version != "2025-03-26" &&
+			version != "2025-06-18" {
+			version = "2025-03-26"
+		}
+		return rpcResult(req.ID, map[string]interface{}{
+			"protocolVersion": version,
+			"capabilities":    map[string]interface{}{"tools": map[string]interface{}{}},
+			"serverInfo": map[string]interface{}{
+				"name": "bao-approval-mcp", "version": "0.0.1-alpha.0",
+			},
+		})
+	case "ping":
+		return rpcResult(req.ID, map[string]interface{}{})
+	case "tools/list":
+		return rpcResult(req.ID, map[string]interface{}{"tools": toolDefs()})
+	case "tools/call":
+		var params struct {
+			Name      string                 `json:"name"`
+			Arguments map[string]interface{} `json:"arguments"`
+		}
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return rpcError(req.ID, -32602, "invalid params")
+		}
+		var out map[string]interface{}
+		var err error
+		switch params.Name {
+		case "request_approval":
+			out, err = s.toolRequestApproval(a, params.Arguments)
+		case "poll_approval":
+			out, err = s.toolPollApproval(a, params.Arguments)
+		case "read_secret":
+			out, err = s.toolReadSecret(a, params.Arguments)
+		default:
+			return rpcError(req.ID, -32602, "unknown tool")
+		}
+		if err != nil {
+			return rpcResult(req.ID, map[string]interface{}{
+				"isError": true,
+				"content": []map[string]interface{}{
+					{"type": "text", "text": err.Error()},
+				},
+			})
+		}
+		text, _ := json.Marshal(out)
+		return rpcResult(req.ID, map[string]interface{}{
+			"isError":           false,
+			"structuredContent": out,
+			"content": []map[string]interface{}{
+				{"type": "text", "text": string(text)},
+			},
+		})
+	default:
+		return rpcError(req.ID, -32601, "method not found")
+	}
+}
+
+func rpcResult(id json.RawMessage, result interface{}) []byte {
+	raw, _ := json.Marshal(map[string]interface{}{
+		"jsonrpc": "2.0", "id": id, "result": result,
+	})
+	return raw
+}
+
+func rpcError(id json.RawMessage, code int, msg string) []byte {
+	if len(id) == 0 {
+		id = json.RawMessage("null")
+	}
+	raw, _ := json.Marshal(map[string]interface{}{
+		"jsonrpc": "2.0", "id": id,
+		"error": map[string]interface{}{"code": code, "message": msg},
+	})
+	return raw
+}
+
+// httpHandler serves streamable HTTP MCP at /mcp. Each
+// request needs a bearer credential. GET is refused.
+// This proxy sends no server-initiated messages.
+func (s *server) httpHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		cred := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		a := s.authenticate(cred)
+		if a == nil {
+			s.auditLog("auth_refused", nil, "", "", "unauthorized")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		resp := s.handleRPC(a, raw)
+		if resp == nil {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(resp)
+	})
+	return mux
+}
+
+// serveStdio serves MCP over stdin and stdout for one
+// named local agent. Local process access is the gate.
+func (s *server) serveStdio(a *agent, in io.Reader, out io.Writer) error {
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 64<<10), 64<<10)
+	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		if resp := s.handleRPC(a, line); resp != nil {
+			if _, err := out.Write(append(resp, '\n')); err != nil {
+				return err
+			}
+		}
+	}
+	return scanner.Err()
+}
+
+// checkRootOwned refuses group or world writable files
+// and files not owned by root. Root runs it at start.
+func checkRootOwned(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != 0 {
+		return fmt.Errorf("%s is not owned by root", path)
+	}
+	if info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%s is group or world writable", path)
+	}
+	return nil
+}
+
+func loadConfig(path string) (*config, error) {
+	if os.Geteuid() == 0 {
+		if err := checkRootOwned(path); err != nil {
+			return nil, err
+		}
+		if err := checkRootOwned(filepath.Dir(path)); err != nil {
+			return nil, err
+		}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	cfg := &config{}
+	if err := json.Unmarshal(raw, cfg); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	if os.Geteuid() == 0 {
+		for _, a := range cfg.Agents {
+			for _, p := range []string{a.EnrollmentTokenFile, a.CredentialFile} {
+				if p != "" {
+					if err := checkRootOwned(p); err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
+	}
+	return cfg, nil
+}
+
+func main() {
+	configPath := flag.String("config", "/etc/bao-approval-mcp/config.json", "config file path")
+	stdioAgent := flag.String("stdio-agent", "", "serve stdio MCP as this agent")
+	flag.Parse()
+	cfg, err := loadConfig(*configPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	srv, err := newServer(cfg, os.Stderr)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if *stdioAgent != "" {
+		a := srv.agents[*stdioAgent]
+		if a == nil {
+			fmt.Fprintln(os.Stderr, "unknown stdio agent")
+			os.Exit(1)
+		}
+		if err := srv.serveStdio(a, os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	listen := cfg.Listen
+	if listen == "" {
+		listen = "127.0.0.1:8471"
+	}
+	httpSrv := &http.Server{
+		Addr: listen, Handler: srv.httpHandler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	if cfg.ClientCA != "" {
+		pemBytes, err := os.ReadFile(cfg.ClientCA)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pemBytes) {
+			fmt.Fprintln(os.Stderr, "client_ca_file holds no certificate")
+			os.Exit(1)
+		}
+		httpSrv.TLSConfig = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			ClientAuth: tls.RequireAndVerifyClientCert,
+			ClientCAs:  pool,
+		}
+	}
+	if cfg.TLSCert != "" && cfg.TLSKey != "" {
+		err = httpSrv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+	} else {
+		// Plain HTTP is for a Nebula-only listener or a
+		// local test. Docs state the limit plainly.
+		err = httpSrv.ListenAndServe()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
