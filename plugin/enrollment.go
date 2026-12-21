@@ -113,11 +113,11 @@ func pathAgents(b *backend) []*framework.Path {
 					Description: "Enrolled agent name.",
 				},
 				"allowed_policies": {
-					Type:        framework.TypeStringSlice,
+					Type:        framework.TypeCommaStringSlice,
 					Description: "Policies this agent may receive on approval.",
 				},
 				"allowed_scopes": {
-					Type:        framework.TypeStringSlice,
+					Type:        framework.TypeCommaStringSlice,
 					Description: "Scope profiles this agent may request (#19).",
 				},
 				"enrollment_token": {
@@ -183,6 +183,9 @@ func (b *backend) handleAgentRead(ctx context.Context, req *logical.Request, d *
 }
 
 func (b *backend) handleAgentWrite(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	// Serialize the read, merge, and store steps.
+	b.writeMu.Lock()
+	defer b.writeMu.Unlock()
 	name, err := sanitizeAgentID(d.Get("name").(string))
 	if err != nil {
 		return logical.ErrorResponse(err.Error()), nil

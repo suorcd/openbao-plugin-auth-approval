@@ -29,6 +29,11 @@ type backend struct {
 	mu         sync.Mutex
 	httpClient *cachedClient
 
+	// writeMu serializes config, agent, and scope writes.
+	// Each write reads, merges, and stores one record.
+	// Two writes at the same time must not lose a field.
+	writeMu sync.Mutex
+
 	// pending holds login requests that wait for a decision.
 	pending *pendingStore
 

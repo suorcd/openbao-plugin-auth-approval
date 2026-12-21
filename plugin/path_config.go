@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"fmt"
+	"net/url"
 
 	"github.com/openbao/openbao/sdk/v2/framework"
 	"github.com/openbao/openbao/sdk/v2/logical"
@@ -23,7 +24,7 @@ func pathConfig(b *backend) *framework.Path {
 		Pattern: "config",
 		Fields: map[string]*framework.FieldSchema{
 			"token_policies": {
-				Type:        framework.TypeStringSlice,
+				Type:        framework.TypeCommaStringSlice,
 				Description: "Policies attached to tokens issued on approval.",
 			},
 			"token_ttl": {
@@ -114,6 +115,10 @@ func (b *backend) handleConfigRead(ctx context.Context, req *logical.Request, d 
 }
 
 func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	// Serialize the read, merge, and store steps. Two
+	// writes at the same time must not lose a field.
+	b.writeMu.Lock()
+	defer b.writeMu.Unlock()
 	cfg, err := b.loadConfig(ctx, req.Storage)
 	if err != nil {
 		return nil, err
@@ -129,8 +134,16 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 	}
 	notifierTouched := false
 	if v, ok := d.GetOk("notifier_type"); ok {
+		oldType := cfg.effectiveNotifierType()
 		cfg.NotifierType = v.(string)
 		notifierTouched = true
+		if cfg.effectiveNotifierType() != oldType {
+			// A provider switch starts with empty settings.
+			// Old keys and old secrets must not stay in
+			// storage under the new provider. The merge
+			// below then adds only the new settings.
+			cfg.NotifierConfig = map[string]interface{}{}
+		}
 	}
 	if v, ok := d.GetOk("notifier_config"); ok {
 		// Merge, do not replace. An omitted secret keeps its
@@ -174,9 +187,29 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 		{"token_ttl", cfg.TokenTTLSeconds, tokenTTLBound},
 	}
 	for _, bound := range bounds {
-		if _, ok := d.Raw[bound.field]; ok && bound.value > bound.max {
+		if _, ok := d.Raw[bound.field]; !ok {
+			continue
+		}
+		if bound.value < 0 {
+			return logical.ErrorResponse(fmt.Sprintf(
+				"%s must not be negative", bound.field)), nil
+		}
+		if bound.value > bound.max {
 			return logical.ErrorResponse(fmt.Sprintf(
 				"%s must be at most %d", bound.field, bound.max)), nil
+		}
+	}
+	// Reject a bad callback base URL at write time. The
+	// approver device opens this URL to decide. It needs a
+	// scheme and a host. A query or fragment breaks the
+	// callback path that the plugin adds.
+	if _, ok := d.Raw["callback_base_url"]; ok && cfg.CallbackBaseURL != "" {
+		parsed, err := url.Parse(cfg.CallbackBaseURL)
+		if err != nil || parsed.Host == "" ||
+			(parsed.Scheme != "http" && parsed.Scheme != "https") ||
+			parsed.RawQuery != "" || parsed.Fragment != "" {
+			return logical.ErrorResponse(
+				"callback_base_url must be an http or https URL with a host and no query or fragment"), nil
 		}
 	}
 	// Reject a bad CA bundle at write time, not at first

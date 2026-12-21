@@ -159,6 +159,13 @@ Writes merge into the stored config.
 An omitted secret keeps its stored value.
 Remove a secret with a clear flag.
 One example is `"clear_ntfy_token": true` in `notifier_config`.
+A provider switch is the one exception.
+A write that changes `notifier_type` drops all old provider settings.
+Old keys and old secrets do not stay in storage.
+Supply the full new provider settings in the same write.
+`timeout_seconds` accepts an integer number of seconds.
+It also accepts a duration string, for example `"2m"`.
+`token_ttl` accepts the same two forms.
 
 Provider keys for ntfy:
 

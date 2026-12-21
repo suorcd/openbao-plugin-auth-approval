@@ -18,6 +18,9 @@ func TestConfigWriteRejectsValuesAboveBounds(t *testing.T) {
 		{"max_pending", map[string]interface{}{"max_pending": 10001}},
 		{"timeout_seconds", map[string]interface{}{"timeout_seconds": 3601}},
 		{"token_ttl", map[string]interface{}{"token_ttl": 86401}},
+		{"max_pending negative", map[string]interface{}{"max_pending": -1}},
+		{"timeout_seconds negative", map[string]interface{}{"timeout_seconds": -1}},
+		{"token_ttl negative", map[string]interface{}{"token_ttl": -1}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
