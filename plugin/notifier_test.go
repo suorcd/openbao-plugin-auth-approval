@@ -52,7 +52,7 @@ func TestFakeNotifierResolvesThroughRegistry(t *testing.T) {
 	if !ok {
 		t.Fatalf("NewNotifier returned %T, want *fakeNotifier", n)
 	}
-	if err := fake.Send(context.Background(), ApprovalRequest{RequestID: "r1", AgentID: "a", Reason: "why"}); err != nil {
+	if err := fake.Send(context.Background(), ApprovalRequest{RequestID: "r1", Caller: CallerAssertion{AgentID: "a", Reason: "why"}}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	if len(fake.sent) != 1 || fake.sent[0].RequestID != "r1" {
