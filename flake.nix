@@ -49,7 +49,7 @@
               # with Nix will fail and print the real hash;
               # paste it here. Do not tag a release until this
               # is a real sha256-... value.
-              vendorHash = pkgs.lib.fakeHash;
+              vendorHash = "sha256-PQi7jkgvfQO2+ARgQG7iMYRARnkDAJBmG7wJtRCEwVo=";
 
               meta = with pkgs.lib; {
                 description = "OpenBao auth plugin for human-in-the-loop approval of agent logins";
