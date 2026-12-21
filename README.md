@@ -144,12 +144,12 @@ It returns a `*_set` boolean value instead.
 | Key | Meaning |
 | --- | --- |
 | `token_policies` | Policies on each issued token. |
-| `token_ttl` | Token lifetime in seconds. Default 300. |
+| `token_ttl` | Token lifetime in seconds. Default 300. Maximum 86400. |
 | `notifier_type` | Provider name. Default `ntfy`. |
 | `notifier_config` | Opaque provider settings map. |
 | `callback_base_url` | Base URL that reaches this OpenBao node. |
-| `timeout_seconds` | Approval wait limit. Default 45. |
-| `max_pending` | Pending request cap. Default 16. |
+| `timeout_seconds` | Approval wait limit. Default 45. Maximum 3600. |
+| `max_pending` | Pending request cap. Default 16. Maximum 10000. |
 | `require_enrollment` | Require enrolled agent identity. Default false. |
 | `require_review` | Disable direct notification actions. Default false. |
 | `ca_cert` | Optional PEM CA bundle for notifier calls. |
@@ -243,6 +243,35 @@ Per-agent scoping is also available. See the next section.
 Enrollment binds one agent name to a secret token.
 It also binds the name to allowed policies and scopes.
 Agent administration needs a root token or sudo capability.
+Scope administration needs the same capability.
+This example policy grants that capability.
+It grants no other access.
+
+```hcl
+path "auth/approval/agents" {
+  capabilities = ["list", "sudo"]
+}
+
+path "auth/approval/agents/*" {
+  capabilities = ["create", "read", "update", "delete", "list", "sudo"]
+}
+
+path "auth/approval/scopes" {
+  capabilities = ["list", "sudo"]
+}
+
+path "auth/approval/scopes/*" {
+  capabilities = ["create", "read", "update", "delete", "list", "sudo"]
+}
+```
+
+Write the policy with a root token.
+Then give the policy to the operator token only.
+Never give this policy to an agent token.
+
+```shell
+bao policy write approval-admin approval-admin.hcl
+```
 
 ```shell
 bao write auth/approval/agents/bot-1 \

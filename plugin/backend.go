@@ -224,7 +224,14 @@ func (b *backend) storeConfig(ctx context.Context, s logical.Storage, cfg *mount
 	if err != nil {
 		return err
 	}
-	return s.Put(ctx, entry)
+	if err := s.Put(ctx, entry); err != nil {
+		return err
+	}
+	// Config changed under us. Drop the cached outbound
+	// client here, in the one store path, so no caller can
+	// forget. The next use rebuilds it from the new config.
+	b.clearHTTPClient()
+	return nil
 }
 
 const backendHelp = `

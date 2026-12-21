@@ -2,9 +2,20 @@ package plugin
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/openbao/openbao/sdk/v2/framework"
 	"github.com/openbao/openbao/sdk/v2/logical"
+)
+
+// Upper bounds for numeric config values. The bounds are a
+// guard against a typing error, not a product limit. A mount
+// never needs more pending requests, a longer approval wait,
+// or a longer token life than these values.
+const (
+	maxPendingBound     = 10000
+	timeoutSecondsBound = 3600
+	tokenTTLBound       = 86400
 )
 
 func pathConfig(b *backend) *framework.Path {
@@ -150,6 +161,24 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 	if v, ok := d.GetOk("tls_server_name"); ok {
 		cfg.TLSServerName = v.(string)
 	}
+	// Reject numeric values above their bounds at write
+	// time. Check only fields in this write. A write that
+	// does not touch a field must not fail on its old value.
+	bounds := []struct {
+		field string
+		value int64
+		max   int64
+	}{
+		{"max_pending", cfg.MaxPending, maxPendingBound},
+		{"timeout_seconds", cfg.TimeoutSeconds, timeoutSecondsBound},
+		{"token_ttl", cfg.TokenTTLSeconds, tokenTTLBound},
+	}
+	for _, bound := range bounds {
+		if _, ok := d.Raw[bound.field]; ok && bound.value > bound.max {
+			return logical.ErrorResponse(fmt.Sprintf(
+				"%s must be at most %d", bound.field, bound.max)), nil
+		}
+	}
 	// Reject a bad CA bundle at write time, not at first
 	// notification.
 	if _, err := buildHTTPClient(cfg); err != nil {
@@ -166,11 +195,10 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 			return logical.ErrorResponse(err.Error()), nil
 		}
 	}
+	// storeConfig drops the cached outbound client after a
+	// successful store. The next use rebuilds it (#14).
 	if err := b.storeConfig(ctx, req.Storage, cfg); err != nil {
 		return nil, err
 	}
-	// Config changed under us; any cached outbound client is
-	// rebuilt from the new config on next use (#14).
-	b.clearHTTPClient()
 	return nil, nil
 }
