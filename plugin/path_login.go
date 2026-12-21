@@ -33,6 +33,10 @@ func pathLogin(b *backend) *framework.Path {
 				Type:        framework.TypeString,
 				Description: "Scope profile name. Requires enrolled identity and an allowed_scopes grant.",
 			},
+			"requested_policies": {
+				Type:        framework.TypeCommaStringSlice,
+				Description: "Optional subset of the policies this login may receive. Each entry must be in the scope policies, the enrolled allowlist, or the mount policies. Omit for the full set.",
+			},
 			"requested_ttl": {
 				Type:        framework.TypeDurationSecond,
 				Description: "Requested token lifetime in seconds. A scope clamps it to max_ttl.",
@@ -246,6 +250,18 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		approvalReq.Verified.ScopeDescription = scope.Description
 		approvalReq.Verified.TokenNumUses = numUses
 	}
+	// Subsetting narrows the resolved ceiling. The ceiling
+	// is the scope policies, else the enrolled allowlist,
+	// else the mount policies. One model, not two (#18).
+	// A request outside the ceiling fails here, before any
+	// notification. The prompt shows the subset only.
+	if requested := d.Get("requested_policies").([]string); len(requested) > 0 {
+		subset, err := resolveRequestedPolicies(requested, grantedPolicies)
+		if err != nil {
+			return logical.ErrorResponse(err.Error()), nil
+		}
+		grantedPolicies = subset
+	}
 	approvalReq.Verified.GrantedPolicies = grantedPolicies
 	approvalReq.Verified.TokenTTL = tokenTTL
 	approvalReq.Claims = claims
@@ -334,6 +350,44 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+// maxRequestedPolicies bounds one subset request.
+const maxRequestedPolicies = 32
+
+// resolveRequestedPolicies checks a requested subset
+// against the resolved ceiling. Each entry must be in the
+// ceiling. Duplicates collapse. Order is kept.
+func resolveRequestedPolicies(requested, ceiling []string) ([]string, error) {
+	if len(requested) > maxRequestedPolicies {
+		return nil, fmt.Errorf(
+			"requested_policies has more than %d entries", maxRequestedPolicies)
+	}
+	allowed := make(map[string]bool, len(ceiling))
+	for _, policy := range ceiling {
+		allowed[policy] = true
+	}
+	seen := map[string]bool{}
+	subset := []string{}
+	for _, policy := range requested {
+		policy = strings.TrimSpace(policy)
+		if policy == "" || len(policy) > 128 {
+			return nil, errors.New(
+				"requested_policies entries must be non-empty policy names")
+		}
+		if !allowed[policy] {
+			return nil, fmt.Errorf(
+				"requested policy %q is not in the allowed set for this login", policy)
+		}
+		if !seen[policy] {
+			seen[policy] = true
+			subset = append(subset, policy)
+		}
+	}
+	if len(subset) == 0 {
+		return nil, errors.New("requested_policies must not be empty")
+	}
+	return subset, nil
 }
 
 func pathCallback(b *backend) *framework.Path {

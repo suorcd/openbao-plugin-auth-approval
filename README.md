@@ -315,6 +315,15 @@ A presented token is always checked.
 A bad token never falls back to the self-asserted flow.
 With `require_enrollment=false`, a login with no token
 keeps the self-asserted alpha flow.
+A login may ask for fewer policies than its ceiling.
+Add `requested_policies=agent-readonly` to the login.
+Each entry must be in the ceiling for that login.
+The ceiling is the scope policies for a scope login.
+It is the agent allowlist for an enrolled login.
+It is the mount policies for a self-asserted login.
+A request outside the ceiling fails before notification.
+The prompt shows the subset, not the full ceiling.
+Omit the field to receive the full ceiling set.
 Set `disabled=true` on an agent to stop its logins.
 Delete the agent record to remove the enrollment.
 
