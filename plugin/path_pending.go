@@ -31,7 +31,10 @@ func pathPending(b *backend) []*framework.Path {
 			HelpDescription: "Root token or sudo capability only. Shows agent id, age, and notifier type. Never shows capability tokens.",
 		},
 		{
-			Pattern: "pending/" + framework.GenericNameRegex("id"),
+			// Request ids are base64url and may start with a
+			// hyphen. GenericNameRegex refuses that. This
+			// pattern accepts the full id alphabet.
+			Pattern: "pending/(?P<id>[\\w-]+)",
 			Fields: map[string]*framework.FieldSchema{
 				"id": {
 					Type:        framework.TypeString,
@@ -96,26 +99,35 @@ func (s *pendingStore) snapshot() []pendingSummary {
 }
 
 // cancel denies one live pending request by id. It
-// returns false for an unknown or decided id. A
-// synchronous entry leaves the store at once, which
-// frees its pending slot. An async entry stays until
-// poll collects the denied outcome or the grace ends.
+// returns false for an unknown id. A synchronous entry
+// leaves the store at once, which frees its pending
+// slot. A live async entry stays until poll collects
+// the denied outcome. A second delete on a terminal
+// async entry removes it at once. An operator can
+// always free a slot by hand.
 func (s *pendingStore) cancel(id string) bool {
 	s.mu.Lock()
 	entry, ok := s.entries[id]
-	if ok && !entry.decided &&
-		(entry.state == "" || entry.state == "pending") {
-		entry.decided = true
-		if !entry.async {
-			delete(s.entries, id)
-		}
-	} else {
-		ok = false
-	}
-	s.mu.Unlock()
 	if !ok {
+		s.mu.Unlock()
 		return false
 	}
+	if entry.async && entry.state != "" &&
+		entry.state != "pending" {
+		delete(s.entries, id)
+		s.mu.Unlock()
+		return true
+	}
+	if entry.decided ||
+		(entry.state != "" && entry.state != "pending") {
+		s.mu.Unlock()
+		return false
+	}
+	entry.decided = true
+	if !entry.async {
+		delete(s.entries, id)
+	}
+	s.mu.Unlock()
 	entry.decision <- decision{approved: false}
 	return true
 }
@@ -140,6 +152,9 @@ func (b *backend) handlePendingList(ctx context.Context, req *logical.Request, d
 	return &logical.Response{Data: map[string]interface{}{
 		"keys":     keys,
 		"requests": requests,
+		// Terminal async entries hold slots until poll
+		// or grace. The count makes that cost visible.
+		"terminal_uncollected_count": b.pending.terminalUncollected(),
 	}}, nil
 }
 

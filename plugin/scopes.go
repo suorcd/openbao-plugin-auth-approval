@@ -62,15 +62,18 @@ func (s *scopeProfile) effectiveTTL(requested time.Duration) time.Duration {
 	return requested
 }
 
+// cleanScopeText cleans scope title and description
+// text. It never truncates in silence. Text above the
+// limit is an error. CRLF line endings are valid.
 func cleanScopeText(raw string, max int) (string, error) {
-	out := sanitizeReason(raw)
-	if len([]rune(out)) > max {
-		return "", fmt.Errorf("text must be at most %d characters", max)
-	}
 	for _, r := range raw {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
 			return "", fmt.Errorf("text must not contain control characters")
 		}
+	}
+	out := collapseWhitespace(raw)
+	if len([]rune(out)) > max {
+		return "", fmt.Errorf("text must be at most %d characters", max)
 	}
 	return out, nil
 }

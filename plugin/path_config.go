@@ -126,11 +126,15 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 	if cfg == nil {
 		cfg = &mountConfig{}
 	}
-	if v, ok := d.GetOk("token_policies"); ok {
-		cfg.TokenPolicies = v.([]string)
+	// Presence in the raw map decides. An explicit zero
+	// value clears the field back to its default. This
+	// SDK returns zero values from GetOk too. The raw
+	// check keeps the intent clear and SDK-proof.
+	if _, ok := d.Raw["token_policies"]; ok {
+		cfg.TokenPolicies = d.Get("token_policies").([]string)
 	}
-	if v, ok := d.GetOk("token_ttl"); ok {
-		cfg.TokenTTLSeconds = int64(v.(int))
+	if _, ok := d.Raw["token_ttl"]; ok {
+		cfg.TokenTTLSeconds = int64(d.Get("token_ttl").(int))
 	}
 	notifierTouched := false
 	if v, ok := d.GetOk("notifier_type"); ok {
@@ -153,14 +157,14 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 			cfg.NotifierConfig, v.(map[string]interface{}))
 		notifierTouched = true
 	}
-	if v, ok := d.GetOk("callback_base_url"); ok {
-		cfg.CallbackBaseURL = v.(string)
+	if _, ok := d.Raw["callback_base_url"]; ok {
+		cfg.CallbackBaseURL = d.Get("callback_base_url").(string)
 	}
-	if v, ok := d.GetOk("timeout_seconds"); ok {
-		cfg.TimeoutSeconds = int64(v.(int))
+	if _, ok := d.Raw["timeout_seconds"]; ok {
+		cfg.TimeoutSeconds = int64(d.Get("timeout_seconds").(int))
 	}
-	if v, ok := d.GetOk("max_pending"); ok {
-		cfg.MaxPending = int64(v.(int))
+	if _, ok := d.Raw["max_pending"]; ok {
+		cfg.MaxPending = int64(d.Get("max_pending").(int))
 	}
 	if _, ok := d.Raw["require_enrollment"]; ok {
 		cfg.RequireEnrollment = d.Get("require_enrollment").(bool)
@@ -168,11 +172,11 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 	if _, ok := d.Raw["require_review"]; ok {
 		cfg.RequireReview = d.Get("require_review").(bool)
 	}
-	if v, ok := d.GetOk("ca_cert"); ok {
-		cfg.CACert = v.(string)
+	if _, ok := d.Raw["ca_cert"]; ok {
+		cfg.CACert = d.Get("ca_cert").(string)
 	}
-	if v, ok := d.GetOk("tls_server_name"); ok {
-		cfg.TLSServerName = v.(string)
+	if _, ok := d.Raw["tls_server_name"]; ok {
+		cfg.TLSServerName = d.Get("tls_server_name").(string)
 	}
 	// Reject numeric values above their bounds at write
 	// time. Check only fields in this write. A write that

@@ -93,6 +93,19 @@ func sanitizeAgentID(raw string) (string, error) {
 // It removes all other control characters.
 // It limits the result to maxReasonLength characters.
 func sanitizeReason(raw string) string {
+	out := collapseWhitespace(raw)
+	runes := []rune(out)
+	if len(runes) > maxReasonLength {
+		out = strings.TrimSpace(string(runes[:maxReasonLength]))
+	}
+	return out
+}
+
+// collapseWhitespace makes text one line. It replaces
+// line breaks and tabs with one space. It removes all
+// other control characters. It never truncates. The
+// caller enforces its own length limit.
+func collapseWhitespace(raw string) string {
 	var b strings.Builder
 	lastSpace := true
 	for _, r := range raw {
@@ -108,12 +121,7 @@ func sanitizeReason(raw string) string {
 		b.WriteRune(r)
 		lastSpace = r == ' '
 	}
-	out := strings.TrimSpace(b.String())
-	runes := []rune(out)
-	if len(runes) > maxReasonLength {
-		out = strings.TrimSpace(string(runes[:maxReasonLength]))
-	}
-	return out
+	return strings.TrimSpace(b.String())
 }
 
 // normalizeRemoteAddr returns the host part of a peer address.
