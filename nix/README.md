@@ -92,6 +92,7 @@ The parent directory gets the same check.
   "priv_scope": "priv",
   "kubectl_scope": "k8s-deploy",
   "kubernetes_role": "deploy",
+  "kubernetes_namespace": "prod",
   "ssh_scope": "ssh",
   "ssh_role": "agent"
 }
@@ -117,7 +118,12 @@ OpenBao itself stays on the Nebula mesh.
 ```
 
 The module installs the helper package.
-It adds one doas rule for the agent user.
+It adds doas rules for the agent user.
+doas matches the command path literally.
+The rules permit the system profile path.
+They also permit the package store path.
+Set `doas.enable = false` for kubectl and ssh only.
+Then `agentUser` is not required.
 It creates no setuid wrapper.
 It installs the priv config at the fixed path.
 That file is mode 0400 and root-owned.
@@ -155,6 +161,13 @@ Approval still works through the notification.
 Give kubectl a timeout past the approval wait.
 Set the scope `token_num_uses` to 1.
 The one use spends at `kubernetes/creds/<role>`.
+That path takes POST only, never GET.
+Set `kubernetes_namespace` in the agent config.
+Or pass `-namespace` on the command line.
+Some roles require a namespace in the request.
+The role and namespace ride as verified claims.
+The scope policy needs update on that path.
+Use `capabilities = ["update"]` for the creds path.
 
 ## Privilege helper
 
