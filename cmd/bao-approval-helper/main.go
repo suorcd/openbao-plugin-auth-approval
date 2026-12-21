@@ -106,6 +106,13 @@ func checkRootOwned(path string) error {
 	if err != nil {
 		return err
 	}
+	return checkRootOwnedInfo(info, path)
+}
+
+// checkRootOwnedInfo is checkRootOwned on stat data
+// the caller already holds, for example fstat data
+// from an open descriptor. No path lookup repeats.
+func checkRootOwnedInfo(info os.FileInfo, path string) error {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || stat.Uid != 0 {
 		return fmt.Errorf("%s is not owned by root", path)
@@ -298,12 +305,13 @@ func (c *client) kubectlCredential(scope, role string) ([]byte, error) {
 }
 
 // commandDigest binds the resolved executable path,
-// argv, invoking user, host, and working directory.
-// A bare command name never enters the digest.
-func commandDigest(exe string, argv []string, user, host, cwd string) string {
+// the applet name, argv, invoking user, host, and
+// working directory. A bare command name never enters
+// the digest as the executable path.
+func commandDigest(exe, applet string, argv []string, user, host, cwd string) string {
 	canonical, _ := json.Marshal(map[string]interface{}{
-		"exe": exe, "argv": argv, "user": user,
-		"host": host, "cwd": cwd,
+		"exe": exe, "applet": applet, "argv": argv,
+		"user": user, "host": host, "cwd": cwd,
 	})
 	sum := sha256.Sum256(canonical)
 	return hex.EncodeToString(sum[:])
@@ -340,45 +348,62 @@ func verifyPrivClaims(meta map[string]string, digest, target, command, cwd strin
 	return nil
 }
 
-// openExeForExec opens the command before approval. It
-// returns the open file and a content hash. Only ELF
-// binaries run. A script interpreter would reopen the
-// path after approval and reopen the swap window.
-func openExeForExec(path string) (*os.File, string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, "", err
+var appletPattern = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
+
+// privCommandClaim builds the readable command claim.
+// It names the resolved executable path first. A
+// multicall symlink also names its applet, the base
+// name of argv[0]. Execution keeps that applet name
+// as argv[0], so busybox style tools still work.
+// The approver sees both names in one claim.
+func privCommandClaim(exe string, argv []string) (string, string, error) {
+	if len(argv) == 0 {
+		return "", "", errors.New("priv needs a command after --")
 	}
-	head := make([]byte, 4)
-	if _, err := io.ReadFull(f, head); err != nil ||
-		head[0] != 0x7f || string(head[1:]) != "ELF" {
-		f.Close()
-		return nil, "", fmt.Errorf("%s is not an ELF binary: priv refuses scripts", path)
+	applet := filepath.Base(argv[0])
+	if !appletPattern.MatchString(applet) ||
+		strings.HasPrefix(applet, "-") {
+		return "", "", fmt.Errorf("command name %q is not valid", argv[0])
 	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		f.Close()
-		return nil, "", err
+	command := exe
+	if applet != filepath.Base(exe) {
+		command += " as " + applet
 	}
-	sum := sha256.New()
-	if _, err := io.Copy(sum, f); err != nil {
-		f.Close()
-		return nil, "", err
+	if len(argv) > 1 {
+		command += " " + strings.Join(argv[1:], " ")
 	}
-	return f, hex.EncodeToString(sum.Sum(nil)), nil
+	return command, applet, nil
 }
 
-// verifyExeUnchanged rehashes the path after approval.
-// A swap during the approval wait refuses execution.
-func verifyExeUnchanged(path, wantHash string) error {
-	f, hash, err := openExeForExec(path)
-	if err != nil {
-		return err
+// splitSubcommand finds the subcommand name in args.
+// Flags before it may take a value. A value may equal
+// a subcommand name, for example -scope ssh. The scan
+// skips each known flag value. It returns the flag
+// part and the part from the subcommand name on.
+func splitSubcommand(args []string) ([]string, []string) {
+	valueFlags := map[string]bool{
+		"-config": true, "--config": true,
+		"-scope": true, "--scope": true,
+		"-role": true, "--role": true,
+		"-principal": true, "--principal": true,
 	}
-	defer f.Close()
-	if hash != wantHash {
-		return errors.New("command changed during approval: refusing")
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "kubectl" || arg == "priv" || arg == "ssh" {
+			if i == 0 {
+				return nil, args
+			}
+			return args[:i], args[i:]
+		}
+		if valueFlags[arg] {
+			i++ // skip the flag value
+			continue
+		}
+		if !strings.HasPrefix(arg, "-") {
+			break
+		}
 	}
-	return nil
+	return args, nil
 }
 
 // resolveExe returns the canonical absolute path of a
@@ -397,98 +422,6 @@ func resolveExe(name string) (string, error) {
 		return "", err
 	}
 	return filepath.EvalSymlinks(abs)
-}
-
-// runPriv is the command-bound privilege helper. doas
-// gates invocation as root. This code checks the
-// invoking user, asks approval with command claims,
-// verifies the claims, then execs scrubbed.
-func runPriv(cfg *config, c *client, argv []string) error {
-	if os.Geteuid() != 0 {
-		return errors.New("priv must run as root through doas")
-	}
-	user := os.Getenv("DOAS_USER")
-	if user == "" {
-		user = os.Getenv("SUDO_USER")
-	}
-	if !cfg.userAllowed(user) {
-		return fmt.Errorf("user %q may not use the privilege helper", user)
-	}
-	if len(argv) == 0 {
-		return errors.New("priv needs a command after --")
-	}
-	// Root trusts only root-owned files. Check the token
-	// file and the CA file before any prompt.
-	for _, path := range []string{cfg.AgentTokenFile, cfg.CACertFile} {
-		if path == "" {
-			continue
-		}
-		if err := checkRootOwned(path); err != nil {
-			return err
-		}
-	}
-	exe, err := resolveExe(argv[0])
-	if err != nil {
-		return fmt.Errorf("resolve command: %w", err)
-	}
-	if err := checkRootOwned(exe); err != nil {
-		return err
-	}
-	// Open the command before approval. Execution uses
-	// this open file, not the path. A swap of the path
-	// during the wait cannot change what runs. The hash
-	// recheck after approval refuses a changed file too.
-	exeFile, exeHash, err := openExeForExec(exe)
-	if err != nil {
-		return err
-	}
-	defer exeFile.Close()
-	host, _ := os.Hostname()
-	cwd, _ := os.Getwd()
-	digest := commandDigest(exe, argv, user, host, cwd)
-	command := strings.Join(append([]string{exe}, argv[1:]...), " ")
-	if len(command) > 512 || len(cwd) > 512 {
-		return errors.New("command or cwd is too long for a claim")
-	}
-	scope := cfg.PrivScope
-	if scope == "" {
-		scope = "priv"
-	}
-	token, err := c.login(scope, map[string]string{
-		"command_sha256": digest,
-		"command":        command,
-		"cwd":            cwd,
-		"target":         host,
-	}, "privilege command on "+host)
-	if err != nil {
-		return err
-	}
-	meta, err := c.lookupMeta(token)
-	if err != nil {
-		return err
-	}
-	if err := verifyPrivClaims(meta, digest, host, command, cwd); err != nil {
-		return err
-	}
-	if err := verifyExeUnchanged(exe, exeHash); err != nil {
-		return err
-	}
-	env := []string{
-		"PATH=/run/current-system/sw/bin:/usr/bin:/bin",
-		"HOME=/root",
-		"USER=root",
-		"LOGNAME=root",
-	}
-	if term := os.Getenv("TERM"); term != "" {
-		env = append(env, "TERM="+term)
-	}
-	// Clear close-on-exec so the fd path stays valid.
-	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL,
-		exeFile.Fd(), syscall.F_SETFD, 0); errno != 0 {
-		return errno
-	}
-	fdPath := fmt.Sprintf("/proc/self/fd/%d", exeFile.Fd())
-	return syscall.Exec(fdPath, append([]string{exe}, argv[1:]...), env)
 }
 
 var (
@@ -647,14 +580,10 @@ func run(args []string, euid int) error {
 	}
 	// Flags may sit before or after the subcommand name
 	// in kubectl exec config. Parse in two passes.
+	// The scan skips flag values, so -scope ssh before
+	// the ssh subcommand splits at the right place.
 	var rest []string
-	for i, arg := range args {
-		if arg == "kubectl" || arg == "priv" || arg == "ssh" {
-			rest = args[i:]
-			args = args[:i]
-			break
-		}
-	}
+	args, rest = splitSubcommand(args)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
