@@ -1,0 +1,68 @@
+# GoReleaser config. It matches the Nebula plugin repo layout.
+# Asset names match that repo too. One example asset name is
+# openbao-plugin-auth-approval_Linux_x86_64.tar.gz.
+version: 2
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    main: ./cmd/openbao-plugin-auth-approval
+    binary: openbao-plugin-auth-approval
+    ldflags:
+      # The tag keeps the v prefix. RunningVersion needs it.
+      # The version value alone has no v prefix.
+      - -s -w -X main.version={{.Tag}}
+
+archives:
+  - formats: ['tar.gz']
+    name_template: >-
+      {{ .ProjectName }}_
+      {{- title .Os }}_
+      {{- if eq .Arch "amd64" }}x86_64
+      {{- else }}{{ .Arch }}{{ end }}
+
+checksum:
+  name_template: 'checksums.txt'
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - '^docs:'
+      - '^test:'
+      - '^ci:'
+
+release:
+  prerelease: auto
+  draft: false
+  header: |
+    ## OpenBao Approval Auth Plugin {{ .Tag }}
+
+    This release contains the OpenBao auth plugin binary for
+    human-in-the-loop approval of agent logins.
+
+    Read SECURITY.md before you deploy it. OpenBao must run
+    only on a private mesh or LAN. Never put it on the open web.
+
+    ### Installation
+
+    1. Download the tarball for your system.
+    2. Move the binary to your OpenBao plugin directory.
+    3. Register the plugin with its version:
+
+    ```shell
+    SHA256=$(sha256sum openbao-plugin-auth-approval | cut -d' ' -f1)
+    bao plugin register -sha256=$SHA256 -command="openbao-plugin-auth-approval" -version={{ .Tag }} auth openbao-plugin-auth-approval
+    ```
+  footer: |
+    **Full Changelog**: https://github.com/suorcd/openbao-plugin-auth-approval/compare/{{ .PreviousTag }}...{{ .Tag }}
