@@ -15,10 +15,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"strings"
-
 	"github.com/openbao/openbao/sdk/v2/framework"
 	"github.com/openbao/openbao/sdk/v2/logical"
+	"slices"
 )
 
 const (
@@ -113,11 +112,11 @@ func pathAgents(b *backend) []*framework.Path {
 					Description: "Enrolled agent name.",
 				},
 				"allowed_policies": {
-					Type:        framework.TypeStringSlice,
+					Type:        framework.TypeCommaStringSlice,
 					Description: "Policies this agent may receive on approval.",
 				},
 				"allowed_scopes": {
-					Type:        framework.TypeStringSlice,
+					Type:        framework.TypeCommaStringSlice,
 					Description: "Scope profiles this agent may request (#19).",
 				},
 				"enrollment_token": {
@@ -127,6 +126,10 @@ func pathAgents(b *backend) []*framework.Path {
 				"disabled": {
 					Type:        framework.TypeBool,
 					Description: "Disabled agents cannot log in.",
+				},
+				"rotate_token": {
+					Type:        framework.TypeBool,
+					Description: "Generate a fresh enrollment token on the server. The write returns it one time. The old token stops work at once.",
 				},
 			},
 			Operations: map[logical.Operation]framework.OperationHandler{
@@ -183,6 +186,9 @@ func (b *backend) handleAgentRead(ctx context.Context, req *logical.Request, d *
 }
 
 func (b *backend) handleAgentWrite(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	// Serialize the read, merge, and store steps.
+	b.writeMu.Lock()
+	defer b.writeMu.Unlock()
 	name, err := sanitizeAgentID(d.Get("name").(string))
 	if err != nil {
 		return logical.ErrorResponse(err.Error()), nil
@@ -215,7 +221,16 @@ func (b *backend) handleAgentWrite(ctx context.Context, req *logical.Request, d 
 			"allowed_policies or allowed_scopes must not be empty"), nil
 	}
 	generated := ""
-	if token := d.Get("enrollment_token").(string); token != "" {
+	if d.Get("rotate_token").(bool) {
+		// Server-side rotation. The fresh token returns
+		// one time in this response. Only its hash stays.
+		buf := make([]byte, 32)
+		if _, err := rand.Read(buf); err != nil {
+			return nil, fmt.Errorf("generate enrollment token: %w", err)
+		}
+		generated = base64.RawURLEncoding.EncodeToString(buf)
+		agent.TokenHash = hashEnrollmentToken(generated)
+	} else if token := d.Get("enrollment_token").(string); token != "" {
 		if len(token) < 16 {
 			return logical.ErrorResponse(
 				"enrollment_token must have at least 16 characters"), nil
@@ -268,11 +283,7 @@ func (b *backend) authenticateAgent(ctx context.Context, s logical.Storage, agen
 }
 
 // containsName reports whether list holds name.
+// The match is exact. Case must match too.
 func containsName(list []string, name string) bool {
-	for _, v := range list {
-		if strings.EqualFold(v, name) && v == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, name)
 }

@@ -81,6 +81,11 @@ func (b *backend) httpClientFor(cfg *mountConfig) (*http.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	if b.httpClient != nil && b.httpClient.client != nil {
+		// Close idle sockets on the old client. A stale
+		// CA pool must not keep a live connection.
+		b.httpClient.client.CloseIdleConnections()
+	}
 	b.httpClient = &cachedClient{digest: digest, client: client}
 	return client, nil
 }
@@ -90,8 +95,12 @@ func (b *backend) httpClientFor(cfg *mountConfig) (*http.Client, error) {
 // CA pool survives a change or a reload.
 func (b *backend) clearHTTPClient() {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	old := b.httpClient
 	b.httpClient = nil
+	b.mu.Unlock()
+	if old != nil && old.client != nil {
+		old.client.CloseIdleConnections()
+	}
 }
 
 // newNotifier constructs the configured provider with the

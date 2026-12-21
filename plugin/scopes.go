@@ -150,7 +150,7 @@ func pathScopes(b *backend) []*framework.Path {
 					Description: "Human-readable title for prompts. Required."},
 				"description": {Type: framework.TypeString,
 					Description: "Plain summary for the review page."},
-				"policies": {Type: framework.TypeStringSlice,
+				"policies": {Type: framework.TypeCommaStringSlice,
 					Description: "Policies attached when approved. Required."},
 				"default_ttl": {Type: framework.TypeDurationSecond,
 					Description: "Default token lifetime in seconds. Default 300."},
@@ -158,7 +158,7 @@ func pathScopes(b *backend) []*framework.Path {
 					Description: "Hard token lifetime cap in seconds. Default 900."},
 				"token_num_uses": {Type: framework.TypeInt,
 					Description: "Token use limit. Zero means no limit. Each authenticated request uses one, including lookup-self."},
-				"required_claims": {Type: framework.TypeStringSlice,
+				"required_claims": {Type: framework.TypeCommaStringSlice,
 					Description: "Claim keys each login must supply."},
 			},
 			Operations: map[logical.Operation]framework.OperationHandler{
@@ -210,6 +210,9 @@ func (b *backend) handleScopeRead(ctx context.Context, req *logical.Request, d *
 }
 
 func (b *backend) handleScopeWrite(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	// Serialize the read, merge, and store steps.
+	b.writeMu.Lock()
+	defer b.writeMu.Unlock()
 	name, err := sanitizeAgentID(d.Get("name").(string))
 	if err != nil {
 		return logical.ErrorResponse(err.Error()), nil

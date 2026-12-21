@@ -144,12 +144,12 @@ It returns a `*_set` boolean value instead.
 | Key | Meaning |
 | --- | --- |
 | `token_policies` | Policies on each issued token. |
-| `token_ttl` | Token lifetime in seconds. Default 300. |
+| `token_ttl` | Token lifetime in seconds. Default 300. Maximum 86400. |
 | `notifier_type` | Provider name. Default `ntfy`. |
 | `notifier_config` | Opaque provider settings map. |
 | `callback_base_url` | Base URL that reaches this OpenBao node. |
-| `timeout_seconds` | Approval wait limit. Default 45. |
-| `max_pending` | Pending request cap. Default 16. |
+| `timeout_seconds` | Approval wait limit. Default 45. Maximum 3600. |
+| `max_pending` | Pending request cap. Default 16. Maximum 10000. |
 | `require_enrollment` | Require enrolled agent identity. Default false. |
 | `require_review` | Disable direct notification actions. Default false. |
 | `ca_cert` | Optional PEM CA bundle for notifier calls. |
@@ -159,6 +159,13 @@ Writes merge into the stored config.
 An omitted secret keeps its stored value.
 Remove a secret with a clear flag.
 One example is `"clear_ntfy_token": true` in `notifier_config`.
+A provider switch is the one exception.
+A write that changes `notifier_type` drops all old provider settings.
+Old keys and old secrets do not stay in storage.
+Supply the full new provider settings in the same write.
+`timeout_seconds` accepts an integer number of seconds.
+It also accepts a duration string, for example `"2m"`.
+`token_ttl` accepts the same two forms.
 
 Provider keys for ntfy:
 
@@ -243,6 +250,35 @@ Per-agent scoping is also available. See the next section.
 Enrollment binds one agent name to a secret token.
 It also binds the name to allowed policies and scopes.
 Agent administration needs a root token or sudo capability.
+Scope administration needs the same capability.
+This example policy grants that capability.
+It grants no other access.
+
+```hcl
+path "auth/approval/agents" {
+  capabilities = ["list", "sudo"]
+}
+
+path "auth/approval/agents/*" {
+  capabilities = ["create", "read", "update", "delete", "list", "sudo"]
+}
+
+path "auth/approval/scopes" {
+  capabilities = ["list", "sudo"]
+}
+
+path "auth/approval/scopes/*" {
+  capabilities = ["create", "read", "update", "delete", "list", "sudo"]
+}
+```
+
+Write the policy with a root token.
+Then give the policy to the operator token only.
+Never give this policy to an agent token.
+
+```shell
+bao policy write approval-admin approval-admin.hcl
+```
 
 ```shell
 bao write auth/approval/agents/bot-1 \
@@ -255,6 +291,11 @@ Store that token in the agent secret store at once.
 The plugin stores only a hash of the token.
 A hash is a one-way digest of the token.
 Supply `enrollment_token` to choose or rotate the token.
+Set `rotate_token=true` to rotate on the server instead.
+The write returns the fresh token one time.
+The old token stops work at once.
+An enrolled name always needs its token at login.
+This rule holds with `require_enrollment=false` too.
 An update without a token keeps the current token.
 
 Set `require_enrollment=true` in the mount config.

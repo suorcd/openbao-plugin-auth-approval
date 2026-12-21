@@ -104,6 +104,17 @@ func mountURL(cfg *mountConfig, mountPoint, suffix string) (string, error) {
 }
 
 func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	// Pace the caller first, before any storage read or
+	// authentication work. A refused login sends no
+	// notification. Bad token attempts count too.
+	remoteAddr := ""
+	if req.Connection != nil {
+		remoteAddr = normalizeRemoteAddr(req.Connection.RemoteAddr)
+	}
+	if !b.limiter.allow(remoteAddr) {
+		return logical.ErrorResponse(
+			"too many login requests: slow down and try again"), nil
+	}
 	cfg, err := b.loadConfig(ctx, req.Storage)
 	if err != nil {
 		return nil, err
@@ -159,15 +170,37 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 			return logical.ErrorResponse(
 				"enrolled agent has no allowed_policies for a login without a scope"), nil
 		}
+	} else if cleanID, err := sanitizeAgentID(agentID); err == nil {
+		// Spoof guard. An enrolled name must not enter
+		// through the self-asserted flow. The approver
+		// would see a trusted name with no proof.
+		existing, err := b.loadAgent(ctx, req.Storage, cleanID)
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil {
+			return logical.ErrorResponse(
+				"agent_id is enrolled: agent_token is required"), nil
+		}
 	}
 	claims, err := parseClaims(d.Get("claims").(map[string]interface{}))
 	if err != nil {
 		return logical.ErrorResponse(err.Error()), nil
 	}
+	requestedTTL := time.Duration(d.Get("requested_ttl").(int)) * time.Second
+	if requestedTTL < 0 {
+		return logical.ErrorResponse(
+			"requested_ttl must not be negative"), nil
+	}
 	var scope *scopeProfile
 	tokenTTL := cfg.tokenTTL()
 	maxTTL := cfg.tokenTTL()
 	numUses := 0
+	if requestedTTL > 0 && requestedTTL < tokenTTL {
+		// A caller may ask for a shorter life. The mount
+		// lifetime stays the ceiling without a scope.
+		tokenTTL = requestedTTL
+	}
 	if scopeName := d.Get("scope").(string); scopeName != "" {
 		if agent == nil {
 			return logical.ErrorResponse(
@@ -190,8 +223,7 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 					"missing required claim: " + key), nil
 			}
 		}
-		requested := time.Duration(d.Get("requested_ttl").(int)) * time.Second
-		tokenTTL = scope.effectiveTTL(requested)
+		tokenTTL = scope.effectiveTTL(requestedTTL)
 		maxTTL = scope.maxTTL()
 		numUses = scope.TokenNumUses
 	}
@@ -255,12 +287,6 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	}
 	entry.authTemplate = authTemplate
 	entry.state = "pending"
-	// Pace the caller before any cost. A refused login
-	// sends no notification.
-	if !b.limiter.allow(approvalReq.Verified.RemoteAddr) {
-		return logical.ErrorResponse(
-			"too many login requests: slow down and try again"), nil
-	}
 	notifier, err := b.newNotifier(cfg)
 	if err != nil {
 		return logical.ErrorResponse(err.Error()), nil
