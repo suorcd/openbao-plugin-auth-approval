@@ -179,11 +179,14 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		// Spoof guard. An enrolled name must not enter
 		// through the self-asserted flow. The approver
 		// would see a trusted name with no proof.
-		existing, err := b.loadAgent(ctx, req.Storage, cleanID)
+		// Case must not dodge the guard. Enrolled bot-1
+		// also blocks self-asserted Bot-1. The list is
+		// admin-controlled and small by design.
+		enrolled, err := b.enrolledNameFold(ctx, req.Storage, cleanID)
 		if err != nil {
 			return nil, err
 		}
-		if existing != nil {
+		if enrolled {
 			return logical.ErrorResponse(
 				"agent_id is enrolled: agent_token is required"), nil
 		}
@@ -600,4 +603,20 @@ func (b *backend) recheckEnrolled(ctx context.Context, s logical.Storage, name, 
 			"enrolled agent changed since approval: token refused")
 	}
 	return nil
+}
+
+// enrolledNameFold reports whether an enrolled agent
+// name matches id without regard to letter case. It
+// lists agent names. It loads no agent record.
+func (b *backend) enrolledNameFold(ctx context.Context, s logical.Storage, id string) (bool, error) {
+	keys, err := s.List(ctx, agentsStoragePrefix)
+	if err != nil {
+		return false, err
+	}
+	for _, key := range keys {
+		if strings.EqualFold(key, id) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

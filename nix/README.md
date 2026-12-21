@@ -234,6 +234,15 @@ That text runs `uptime` on the remote host.
 Set the scope `token_num_uses` to 1.
 The one use spends at `ssh/sign/<role>`.
 
+Set up the SSH CA role with care.
+Set `key_type = "ca"` and a default issuer first.
+Set `allow_user_certificates = true` on the role.
+An empty `allowed_users` permits no users at all.
+List the principals there, or use `"*"`.
+Set `default_extensions` with `permit-pty`.
+Without it, interactive logins get no terminal.
+Example: `{"permit-pty": ""}` as the extensions map.
+
 SSH roles cannot constrain a force-command value.
 A bare token holder could sign a different
 force-command after a human approves a login.

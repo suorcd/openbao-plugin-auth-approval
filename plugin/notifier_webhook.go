@@ -46,6 +46,9 @@ func newWebhookNotifier(deps NotifierDeps) (Notifier, error) {
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return nil, fmt.Errorf("webhook_url must be an http or https URL with a host")
 	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return nil, fmt.Errorf("webhook_url must not contain a query or fragment")
+	}
 	client := deps.HTTPClient
 	if client == nil {
 		// The backend supplies the cached client from #14.

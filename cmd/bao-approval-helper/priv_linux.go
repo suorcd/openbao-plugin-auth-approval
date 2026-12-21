@@ -105,6 +105,9 @@ func runPriv(cfg *config, c *client, argv []string) error {
 			return err
 		}
 	}
+	if err := checkArgv0Ownership(argv[0]); err != nil {
+		return err
+	}
 	exe, err := resolveExe(argv[0])
 	if err != nil {
 		return fmt.Errorf("resolve command: %w", err)

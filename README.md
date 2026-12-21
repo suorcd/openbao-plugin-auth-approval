@@ -441,7 +441,12 @@ It shows caller text in a labeled unverified card.
 Claims appear in a monospace box.
 The page works only from mesh-joined devices.
 OpenBao is never on the open web for this plugin.
-The view token in the URL is read-only.
+The view token gates the page in constant time.
+Opening the page changes no state.
+But the live page embeds the action token in its form.
+Any holder of the URL can fetch and submit that form.
+So the review URL carries full approval authority.
+That authority ends at decision or expiry.
 It is short-lived and bound to one request.
 Browser history and logs may keep the URL.
 Treat the review URL as a secret until it expires.
