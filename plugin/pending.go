@@ -65,9 +65,19 @@ func newPendingStore() *pendingStore {
 
 // add stores one entry. It returns false for a duplicate id.
 func (s *pendingStore) add(entry *pendingEntry) bool {
+	return s.addBounded(entry, 0)
+}
+
+// addBounded stores one entry under a size cap.
+// A cap of zero means no cap. It returns false when full.
+// It never evicts a live entry to make room.
+func (s *pendingStore) addBounded(entry *pendingEntry, max int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, exists := s.entries[entry.id]; exists {
+		return false
+	}
+	if max > 0 && len(s.entries) >= max {
 		return false
 	}
 	s.entries[entry.id] = entry

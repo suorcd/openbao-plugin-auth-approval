@@ -121,13 +121,22 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	if err != nil {
 		return logical.ErrorResponse(err.Error()), nil
 	}
+	// Pace the caller before any cost. A refused login
+	// sends no notification.
+	if !b.limiter.allow(approvalReq.Verified.RemoteAddr) {
+		return logical.ErrorResponse(
+			"too many login requests: slow down and try again"), nil
+	}
 	notifier, err := b.newNotifier(cfg)
 	if err != nil {
 		return logical.ErrorResponse(err.Error()), nil
 	}
 	entry.agentID = approvalReq.Caller.AgentID
-	if !b.pending.add(entry) {
-		return nil, errors.New("request id collision: try again")
+	if !b.pending.addBounded(entry, cfg.maxPending()) {
+		// Full store or id collision. Refuse with a clear
+		// error. Send no notification. Evict nothing.
+		return logical.ErrorResponse(
+			"too many pending approval requests: try again later"), nil
 	}
 	// Always remove the entry. A decision consumes it first.
 	// Remove is safe after a decision.
