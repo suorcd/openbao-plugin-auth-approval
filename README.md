@@ -291,6 +291,11 @@ Store that token in the agent secret store at once.
 The plugin stores only a hash of the token.
 A hash is a one-way digest of the token.
 Supply `enrollment_token` to choose or rotate the token.
+Set `rotate_token=true` to rotate on the server instead.
+The write returns the fresh token one time.
+The old token stops work at once.
+An enrolled name always needs its token at login.
+This rule holds with `require_enrollment=false` too.
 An update without a token keeps the current token.
 
 Set `require_enrollment=true` in the mount config.
