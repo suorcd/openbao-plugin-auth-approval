@@ -1,0 +1,268 @@
+# OpenBao Approval Auth Plugin
+
+This plugin issues OpenBao tokens after a human approves.
+An agent requests a token.
+A person gets a prompt with Approve and Deny actions.
+Approval issues a short-lived token with mount policies.
+Denial and timeout issue no token.
+
+Read [SECURITY.md](SECURITY.md) before you deploy it.
+Version 0.1.0 has clear limits.
+The `agent_id` value is self-asserted.
+Self-asserted means the caller chooses the value.
+All approved logins on a mount get the mount policies.
+OpenBao must run only on a private network.
+A Nebula mesh is the intended network.
+Never put OpenBao on the open web for this plugin.
+
+The ntfy topic must require authentication.
+An open topic lets any reader approve a login.
+Use a dedicated publish-only user for the plugin.
+
+## Flow
+
+| Step | Actor | Action |
+| --- | --- | --- |
+| 1 | Agent | Calls `auth/approval/login` with `agent_id` and `reason`. |
+| 2 | Plugin | Sends a prompt through the notifier. |
+| 3 | Approver | Reads verified facts and unverified caller text. |
+| 4 | Approver | Taps Approve or Deny in the notification. |
+| 5 | Plugin | Checks the capability token on the callback. |
+| 6 | Agent | Receives a token, a denial, or a timeout. |
+
+The prompt shows verified facts first.
+Verified facts are the mount and the policies.
+Verified facts are the token lifetime and source address.
+Caller text stays marked as unverified.
+
+## Build
+
+With Nix:
+
+```shell
+nix build
+# The binary is at result/bin/openbao-plugin-auth-approval.
+```
+
+With Go:
+
+```shell
+go build -o openbao-plugin-auth-approval ./cmd/openbao-plugin-auth-approval
+```
+
+A release tarball has the same binary name.
+One example is `openbao-plugin-auth-approval_Linux_x86_64.tar.gz`.
+
+## Register and enable
+
+Put the binary in the OpenBao plugin directory.
+Do this on every OpenBao node.
+Register the plugin with its version:
+
+```shell
+SHA256=$(sha256sum /etc/openbao/plugins/openbao-plugin-auth-approval | cut -d' ' -f1)
+bao plugin register \
+    -sha256="${SHA256}" \
+    -command="openbao-plugin-auth-approval" \
+    -version=v0.1.0 \
+    auth openbao-plugin-auth-approval
+```
+
+Flags come before the positional arguments.
+Enable the auth mount:
+
+```shell
+bao auth enable -path=approval openbao-plugin-auth-approval
+```
+
+## Configure
+
+One ntfy example:
+
+Write the config as one JSON file.
+The provider settings map needs the JSON form.
+
+```shell
+cat > approval-config.json <<'EOF'
+{
+  "token_policies": ["readonly"],
+  "token_ttl": 600,
+  "notifier_type": "ntfy",
+  "callback_base_url": "https://bao.mesh.example:8200",
+  "timeout_seconds": 45,
+  "max_pending": 16,
+  "notifier_config": {
+    "ntfy_url": "https://ntfy.mesh.example",
+    "ntfy_topic": "approvals",
+    "ntfy_token": "tk_replace_me"
+  }
+}
+EOF
+bao write auth/approval/config @approval-config.json
+```
+
+The ntfy topic needs authentication.
+The token user needs publish access only.
+The approver reads with a separate credential.
+
+One webhook example:
+
+```shell
+cat > approval-config.json <<'EOF'
+{
+  "token_policies": ["readonly"],
+  "token_ttl": 600,
+  "notifier_type": "webhook",
+  "callback_base_url": "https://bao.mesh.example:8200",
+  "notifier_config": {
+    "webhook_url": "https://bridge.mesh.example/approval",
+    "webhook_token": "replace_me"
+  }
+}
+EOF
+bao write auth/approval/config @approval-config.json
+```
+
+The webhook receives the request as JSON.
+Verified facts and caller text stay separate.
+The approve and deny bodies carry capability tokens.
+Treat the webhook body as secret.
+
+Read the config back at any time:
+
+```shell
+bao read auth/approval/config
+```
+
+A read never returns a secret value.
+It returns a `*_set` boolean value instead.
+
+### Config reference
+
+| Key | Meaning |
+| --- | --- |
+| `token_policies` | Policies on each issued token. |
+| `token_ttl` | Token lifetime in seconds. Default 300. |
+| `notifier_type` | Provider name. Default `ntfy`. |
+| `notifier_config` | Opaque provider settings map. |
+| `callback_base_url` | Base URL that reaches this OpenBao node. |
+| `timeout_seconds` | Approval wait limit. Default 45. |
+| `max_pending` | Pending request cap. Default 16. |
+| `ca_cert` | Optional PEM CA bundle for notifier calls. |
+| `tls_server_name` | Optional TLS server name for notifier calls. |
+
+Writes merge into the stored config.
+An omitted secret keeps its stored value.
+Remove a secret with a clear flag.
+One example is `"clear_ntfy_token": true` in `notifier_config`.
+
+Provider keys for ntfy:
+
+| Key | Meaning |
+| --- | --- |
+| `ntfy_url` | Server base URL. Required. |
+| `ntfy_topic` | Topic name. Required. |
+| `ntfy_token` | Bearer token. Secret. |
+| `ntfy_username` | Basic auth user name. |
+| `ntfy_password` | Basic auth password. Secret. |
+| `ntfy_priority` | Priority from 1 to 5. Default 4. |
+
+Provider keys for webhook:
+
+| Key | Meaning |
+| --- | --- |
+| `webhook_url` | Endpoint URL. Required. |
+| `webhook_token` | Bearer token. Secret. Optional. |
+
+## Log in
+
+```shell
+bao write auth/approval/login \
+    agent_id=agent-1 \
+    reason="read the deploy config"
+```
+
+The call waits for the approver decision.
+The default wait limit is 45 seconds.
+A longer wait needs a larger `timeout_seconds` value.
+The client timeout must also allow the longer wait.
+Approval returns a token with the mount policies.
+The token is not renewable.
+
+## Two privilege tiers with two mounts
+
+Mount the plugin two times for two tiers.
+Each mount has its own config and policies.
+
+```shell
+bao auth enable -path=approval-ro openbao-plugin-auth-approval
+bao auth enable -path=approval-deploy openbao-plugin-auth-approval
+```
+
+Configure `auth/approval-ro/config` with read-only policies.
+Configure `auth/approval-deploy/config` with deploy policies.
+The approver sees the mount in each prompt.
+Per-agent scoping arrives in version 0.2.0.
+
+## Providers
+
+| Provider | Transport | Decision path |
+| --- | --- | --- |
+| `ntfy` | Push notification with action buttons | Buttons post to the callback URL. |
+| `webhook` | JSON POST to a bridge endpoint | The bridge posts a body to the callback URL. |
+
+A new provider is one file plus an `init()` registration.
+The factory validates its own config keys.
+Core config handlers name no provider.
+
+## Upgrade
+
+Never overwrite an existing plugin catalog entry.
+A checksum mismatch can lock a mount.
+Recovery can need a full disable and re-enable.
+Disable of a mount wipes its stored data.
+
+Register each release as a distinct version.
+Put the new binary on every node first.
+Then register the new version:
+
+```shell
+SHA256=$(sha256sum /etc/openbao/plugins/openbao-plugin-auth-approval | cut -d' ' -f1)
+bao plugin register \
+    -sha256="${SHA256}" \
+    -command="openbao-plugin-auth-approval" \
+    -version=v0.2.0 \
+    auth openbao-plugin-auth-approval
+```
+
+Tune the mount to the new version:
+
+```shell
+bao auth tune -plugin-version=v0.2.0 approval
+```
+
+Reload the plugin:
+
+```shell
+bao plugin reload -plugin=openbao-plugin-auth-approval
+```
+
+The mount runs the old version until the reload.
+A reload cancels each waiting login.
+Pending state lives in memory only.
+
+Mount without a version uses catalog precedence.
+Unversioned entries come first.
+The highest semantic version comes next.
+Built-in plugins come last.
+Pin the version for predictable upgrades and rollback.
+
+## Related plugin
+
+The same author maintains a Nebula secrets plugin.
+See [openbao-plugin-secrets-nebula](https://github.com/suorcd/openbao-plugin-secrets-nebula).
+It manages Nebula CA and node certificates in OpenBao.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
