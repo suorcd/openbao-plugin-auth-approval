@@ -28,6 +28,13 @@ type pendingEntry struct {
 	createdAt time.Time
 	decision  chan decision
 
+	// notifierType names the provider that sent the
+	// prompt. The admin listing shows it (#17).
+	notifierType string
+
+	// async marks a poll-collected login (#16).
+	async bool
+
 	// request is the approval request for the review page.
 	request ApprovalRequest
 
