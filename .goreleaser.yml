@@ -8,7 +8,8 @@ before:
     - go mod tidy
 
 builds:
-  - env:
+  - id: plugin
+    env:
       - CGO_ENABLED=0
     goos:
       - linux
@@ -22,11 +23,36 @@ builds:
       # The tag keeps the v prefix. RunningVersion needs it.
       # The version value alone has no v prefix.
       - -s -w -X main.version={{.Tag}}
+  # The client helper ships in the same release. It has
+  # no version variable. It needs no ldflags stamp.
+  - id: helper
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    main: ./cmd/bao-approval-helper
+    binary: bao-approval-helper
+    ldflags:
+      - -s -w
 
 archives:
-  - formats: ['tar.gz']
+  - id: plugin
+    ids: [plugin]
+    formats: ['tar.gz']
     name_template: >-
       {{ .ProjectName }}_
+      {{- title .Os }}_
+      {{- if eq .Arch "amd64" }}x86_64
+      {{- else }}{{ .Arch }}{{ end }}
+  - id: helper
+    ids: [helper]
+    formats: ['tar.gz']
+    name_template: >-
+      bao-approval-helper_
       {{- title .Os }}_
       {{- if eq .Arch "amd64" }}x86_64
       {{- else }}{{ .Arch }}{{ end }}
@@ -49,7 +75,8 @@ release:
     ## OpenBao Approval Auth Plugin {{ .Tag }}
 
     This release contains the OpenBao auth plugin binary for
-    human-in-the-loop approval of agent logins.
+    human-in-the-loop approval of agent logins. It also
+    contains the bao-approval-helper client binary.
 
     Read SECURITY.md before you deploy it. OpenBao must run
     only on a private mesh or LAN. Never put it on the open web.

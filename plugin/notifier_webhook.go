@@ -77,10 +77,16 @@ type webhookPayload struct {
 }
 
 type webhookVerified struct {
-	MountPoint      string   `json:"mount_point"`
-	GrantedPolicies []string `json:"granted_policies"`
-	TokenTTLSeconds int64    `json:"token_ttl_seconds"`
-	RemoteAddr      string   `json:"remote_addr"`
+	MountPoint       string   `json:"mount_point"`
+	GrantedPolicies  []string `json:"granted_policies"`
+	TokenTTLSeconds  int64    `json:"token_ttl_seconds"`
+	RemoteAddr       string   `json:"remote_addr"`
+	Enrolled         bool     `json:"enrolled"`
+	AgentID          string   `json:"agent_id,omitempty"`
+	ScopeName        string   `json:"scope_name,omitempty"`
+	ScopeTitle       string   `json:"scope_title,omitempty"`
+	ScopeDescription string   `json:"scope_description,omitempty"`
+	TokenNumUses     int      `json:"token_num_uses,omitempty"`
 }
 
 type webhookCaller struct {
@@ -106,10 +112,16 @@ func (w *webhookNotifier) Send(ctx context.Context, req ApprovalRequest) error {
 		ReviewURL:   req.ReviewURL,
 		Prompt:      FormatPrompt(req),
 		Verified: webhookVerified{
-			MountPoint:      req.Verified.MountPoint,
-			GrantedPolicies: policies,
-			TokenTTLSeconds: int64(req.Verified.TokenTTL / time.Second),
-			RemoteAddr:      req.Verified.RemoteAddr,
+			MountPoint:       req.Verified.MountPoint,
+			GrantedPolicies:  policies,
+			TokenTTLSeconds:  int64(req.Verified.TokenTTL / time.Second),
+			RemoteAddr:       req.Verified.RemoteAddr,
+			Enrolled:         req.Verified.Enrolled,
+			AgentID:          req.Verified.AgentID,
+			ScopeName:        req.Verified.ScopeName,
+			ScopeTitle:       req.Verified.ScopeTitle,
+			ScopeDescription: req.Verified.ScopeDescription,
+			TokenNumUses:     req.Verified.TokenNumUses,
 		},
 		Claims: req.Claims,
 		Caller: webhookCaller{
