@@ -23,7 +23,7 @@ func pathLogin(b *backend) *framework.Path {
 		Fields: map[string]*framework.FieldSchema{
 			"agent_id": {
 				Type:        framework.TypeString,
-				Description: "Self-asserted agent identifier in v0.1.0. Enrolled identity is #13.",
+				Description: "Agent identifier. Self-asserted unless enrollment is required.",
 			},
 			"agent_token": {
 				Type:        framework.TypeString,

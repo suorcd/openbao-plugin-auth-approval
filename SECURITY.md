@@ -22,9 +22,8 @@ The token is not renewable.
 A deny decision issues no token.
 A timeout issues no token.
 
-The plugin does not verify the agent identity.
-It never sees proof of who the agent is.
-Version 0.1.0 has no enrolled agent identity.
+Without enrollment, the plugin does not verify identity.
+Enrollment is opt-in in the alpha release.
 
 ## The login path has no authentication
 
@@ -56,7 +55,7 @@ The prompt shows server-verified facts separately.
 Verified facts are the mount and the policies.
 Verified facts are the token lifetime and source address.
 The source address is the direct peer address.
-Forwarded headers are ignored in version 0.1.0.
+Forwarded headers are ignored in the alpha release.
 
 An approval is a human decision only.
 It is not proof of who is asking.

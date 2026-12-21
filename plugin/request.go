@@ -39,7 +39,7 @@ type VerifiedScope struct {
 
 	// RemoteAddr is the peer address host, with no port.
 	// It is the Nebula overlay address of the caller.
-	// Forwarded headers are ignored in version 0.1.0.
+	// Forwarded headers are ignored in the alpha release.
 	RemoteAddr string
 }
 
@@ -138,7 +138,7 @@ func buildApprovalRequest(cfg *mountConfig, req *logical.Request, requestID, age
 		mountPoint = req.MountPoint
 		if req.Connection != nil {
 			// Ignore forwarded headers. The direct mesh
-			// listener is the version 0.1.0 assumption.
+			// listener is the alpha assumption.
 			remoteAddr = normalizeRemoteAddr(req.Connection.RemoteAddr)
 		}
 	}

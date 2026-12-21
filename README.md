@@ -7,10 +7,12 @@ Approval issues a short-lived token with mount policies.
 Denial and timeout issue no token.
 
 Read [SECURITY.md](SECURITY.md) before you deploy it.
-Version 0.1.0 has clear limits.
-The `agent_id` value is self-asserted.
+The alpha release has clear limits.
+The first release is v0.0.1-alpha.0.
+Without enrollment, `agent_id` is self-asserted.
 Self-asserted means the caller chooses the value.
-All approved logins on a mount get the mount policies.
+Self-asserted logins get the mount policies.
+Enrolled logins get only their allowed policies.
 OpenBao must run only on a private network.
 A Nebula mesh is the intended network.
 Never put OpenBao on the open web for this plugin.
@@ -64,7 +66,7 @@ SHA256=$(sha256sum /etc/openbao/plugins/openbao-plugin-auth-approval | cut -d' '
 bao plugin register \
     -sha256="${SHA256}" \
     -command="openbao-plugin-auth-approval" \
-    -version=v0.1.0 \
+    -version=v0.0.1-alpha.0 \
     auth openbao-plugin-auth-approval
 ```
 
@@ -240,7 +242,7 @@ It does not issue the mount policies for an enrolled agent.
 A presented token is always checked.
 A bad token never falls back to the self-asserted flow.
 With `require_enrollment=false`, a login with no token
-keeps the self-asserted flow from version 0.1.0.
+keeps the self-asserted alpha flow.
 Set `disabled=true` on an agent to stop its logins.
 Delete the agent record to remove the enrollment.
 
@@ -271,14 +273,14 @@ SHA256=$(sha256sum /etc/openbao/plugins/openbao-plugin-auth-approval | cut -d' '
 bao plugin register \
     -sha256="${SHA256}" \
     -command="openbao-plugin-auth-approval" \
-    -version=v0.2.0 \
+    -version=v0.0.1-alpha.1 \
     auth openbao-plugin-auth-approval
 ```
 
 Tune the mount to the new version:
 
 ```shell
-bao auth tune -plugin-version=v0.2.0 approval
+bao auth tune -plugin-version=v0.0.1-alpha.1 approval
 ```
 
 Reload the plugin:

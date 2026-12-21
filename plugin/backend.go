@@ -149,7 +149,7 @@ type mountConfig struct {
 	MaxPending int64 `json:"max_pending"`
 
 	// RequireEnrollment makes enrolled identity mandatory.
-	// False keeps the v0.1.0 self-asserted flow working.
+	// False keeps the self-asserted flow working.
 	// A presented agent_token is always checked.
 	RequireEnrollment bool `json:"require_enrollment"`
 }

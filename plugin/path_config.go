@@ -45,7 +45,7 @@ func pathConfig(b *backend) *framework.Path {
 			},
 			"require_enrollment": {
 				Type:        framework.TypeBool,
-				Description: "Require enrolled agent identity on login. False keeps the self-asserted v0.1.0 flow.",
+				Description: "Require enrolled agent identity on login. False keeps the self-asserted flow.",
 			},
 			"tls_server_name": {
 				Type:        framework.TypeString,
