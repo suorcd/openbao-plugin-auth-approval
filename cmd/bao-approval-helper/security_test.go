@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 )
 
@@ -128,6 +129,37 @@ func TestRootOwnedCheckRefusesUserFile(t *testing.T) {
 	}
 	if err := checkRootOwned(path); err == nil {
 		t.Fatal("user-owned writable file accepted as root-owned")
+	}
+}
+
+// NixOS installs /etc files through symlinks.
+// checkRootOwned uses os.Stat, not os.Lstat.
+// It judges the target file, not the symlink.
+// A symlink to a root-owned safe file passes.
+// A symlink to a root-owned writable path fails.
+func TestRootOwnedCheckFollowsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "config.json")
+	if err := os.Symlink("/etc/passwd", link); err != nil {
+		t.Skipf("symlink not available: %v", err)
+	}
+	info, err := os.Stat("/etc/passwd")
+	if err != nil {
+		t.Skipf("no /etc/passwd: %v", err)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != 0 || info.Mode().Perm()&0o022 != 0 {
+		t.Skip("/etc/passwd is not a root-owned safe file here")
+	}
+	if err := checkRootOwned(link); err != nil {
+		t.Fatalf("symlink to root-owned 0644 file refused: %v", err)
+	}
+	writable := filepath.Join(dir, "writable")
+	if err := os.Symlink("/tmp", writable); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkRootOwned(writable); err == nil {
+		t.Fatal("symlink to world-writable /tmp accepted")
 	}
 }
 
