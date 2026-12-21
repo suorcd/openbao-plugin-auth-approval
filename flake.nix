@@ -43,13 +43,60 @@
                 "-X main.version=v${version}"
               ];
 
-              # PLACEHOLDER: this flake was authored in an
-              # environment without Nix, so vendorHash has not
-              # been pinned yet. First `nix build` on a machine
-              # with Nix will fail and print the real hash;
-              # paste it here. Do not tag a release until this
-              # is a real sha256-... value.
               vendorHash = "sha256-PQi7jkgvfQO2+ARgQG7iMYRARnkDAJBmG7wJtRCEwVo=";
+
+              # The check phase runs the full test suite and
+              # one real ntfy integration test. It starts the
+              # ntfy server from nixpkgs on localhost. The
+              # topic needs a token. Wrong tokens must fail.
+              nativeCheckInputs = [
+                pkgs.ntfy-sh
+                pkgs.curl
+              ];
+
+              checkPhase = ''
+                runHook preCheck
+                export HOME="$TMPDIR"
+                ntfyDir="$(mktemp -d)"
+                port=$((20000 + RANDOM % 20000))
+                cat > "$ntfyDir/server.yml" <<EOF
+                base-url: "http://127.0.0.1:$port"
+                listen-http: "127.0.0.1:$port"
+                cache-file: "$ntfyDir/cache.db"
+                auth-file: "$ntfyDir/user.db"
+                auth-default-access: "deny-all"
+                enable-signup: false
+                EOF
+                export NTFY_CONFIG_FILE="$ntfyDir/server.yml"
+                NTFY_PASSWORD="integration-test-password" \
+                  ntfy user add --role=admin testuser
+                token="$(ntfy token add testuser | grep -o 'tk_[A-Za-z0-9]*' | head -n 1)"
+                if [ -z "$token" ]; then
+                  echo "ntfy token creation failed"
+                  exit 1
+                fi
+                ntfy serve --config="$NTFY_CONFIG_FILE" \
+                  > "$ntfyDir/server.log" 2>&1 &
+                ntfyPid=$!
+                trap 'kill $ntfyPid 2>/dev/null || true' EXIT
+                for i in $(seq 1 50); do
+                  if curl -fs "http://127.0.0.1:$port/v1/health" > /dev/null; then
+                    break
+                  fi
+                  sleep 0.2
+                done
+                curl -fs "http://127.0.0.1:$port/v1/health" > /dev/null || {
+                  cat "$ntfyDir/server.log"
+                  exit 1
+                }
+                export NTFY_TEST_URL="http://127.0.0.1:$port"
+                export NTFY_TEST_TOKEN="$token"
+                export NTFY_TEST_TOPIC="approval-integration"
+                go test -count=1 ./...
+                kill $ntfyPid
+                trap - EXIT
+                runHook postCheck
+              '';
 
               meta = with pkgs.lib; {
                 description = "OpenBao auth plugin for human-in-the-loop approval of agent logins";
