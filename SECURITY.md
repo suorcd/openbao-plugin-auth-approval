@@ -1,0 +1,129 @@
+# Security policy and threat model
+
+Read this file before you deploy this plugin.
+It states what the plugin protects.
+It states what the plugin does not protect.
+
+## Terms
+
+- Agent: a program that requests a token.
+- Approver: the person who approves or denies a request.
+- Capability token: a secret value for one request only.
+- Mount: one configured copy of this plugin.
+- Notifier: code that sends a request to the approver.
+- Pending request: a login request that waits for a decision.
+
+## What a human decision gates
+
+The plugin issues a token after a human approves.
+The token has the mount policies.
+The token has a short lifetime from mount config.
+The token is not renewable.
+A deny decision issues no token.
+A timeout issues no token.
+
+The plugin does not verify the agent identity.
+It never sees proof of who the agent is.
+Version 0.1.0 has no enrolled agent identity.
+
+## The login path has no authentication
+
+Any host that can reach the listener can call login.
+That host can trigger an approval prompt.
+That host can assert any `agent_id` value.
+Rate limits bound the prompt rate per source address.
+A pending cap bounds the total waiting requests.
+A refused login sends no notification.
+
+Deploy OpenBao only on a private network.
+A Nebula mesh is the intended network.
+A WireGuard network or a LAN also works.
+Never put this listener on the open web.
+
+OpenBao has a `public_routes` listener option.
+OpenBao has an `allowed_public_paths` mount option.
+Both options need explicit operator opt-in.
+This plugin assumes a private listener.
+Wider exposure is an operator decision.
+Wider exposure is never a default here.
+
+## `agent_id` is self-asserted
+
+Self-asserted means the caller chooses the value.
+The `reason` text is also caller text.
+The prompt marks both values as unverified.
+The prompt shows server-verified facts separately.
+Verified facts are the mount and the policies.
+Verified facts are the token lifetime and source address.
+The source address is the direct peer address.
+Forwarded headers are ignored in version 0.1.0.
+
+An approval is a human decision only.
+It is not proof of who is asking.
+Read the verified facts before you approve.
+Treat caller text as a claim, not as evidence.
+
+## One policy list per mount
+
+All approved logins on a mount get the mount policies.
+There is no per-agent policy scoping in version 0.1.0.
+Use two mounts for two privilege tiers.
+One example is a read-only mount.
+One example is a deploy mount.
+Enrolled identity and scopes come in version 0.2.0.
+
+## The notification channel is a trust boundary
+
+The notification carries the capability token.
+Any reader of the channel can approve or deny.
+The channel must be authenticated or private.
+An ntfy topic with open read access is not acceptable.
+Use an authenticated ntfy topic.
+Use a dedicated publish-only user for the plugin.
+Give the approver a separate read credential.
+Treat a webhook body as secret for the same reason.
+Protect the webhook endpoint with a token or a private network.
+
+## The capability token authorizes the decision
+
+Each request gets a fresh 256-bit secret.
+The approve and deny bodies carry a derived token.
+The callback path checks the token in constant time.
+A request id alone is never sufficient.
+A wrong token returns the same error as an unknown id.
+A wrong token leaves the request alive.
+The real approver can still act after a bad attempt.
+A valid decision consumes the request one time only.
+A replay of the same body finds no request.
+The token stays out of token metadata and responses.
+
+## Pending state lives in memory
+
+Pending requests live in one plugin process.
+A reload cancels each waiting login.
+A seal or a restart cancels each waiting login.
+An HA step-down cancels each waiting login.
+A client disconnect orphans the prompt.
+The approver tap then finds no request.
+Run one active node for approval mounts.
+Set `callback_base_url` to reach that node.
+The callback URL must reach the node that waits.
+
+## Config is secret
+
+Mount config can carry notifier credentials.
+Config storage is seal wrapped where the seal supports it.
+Barrier encryption covers the storage in all cases.
+A config read never returns a secret value.
+It returns a `*_set` boolean value instead.
+Treat config backups as secret material.
+Treat the whole mount config as secret.
+
+## Report a vulnerability
+
+Use GitHub private vulnerability reporting for this repository.
+It is enabled on the repository.
+Do not open a public issue for a vulnerability.
+Give steps that reproduce the problem.
+Give the plugin version and the OpenBao version.
+We reply on the private report thread.
