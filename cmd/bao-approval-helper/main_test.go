@@ -11,11 +11,11 @@ import (
 )
 
 func TestCommandDigestBindsResolvedPathAndArgv(t *testing.T) {
-	a := commandDigest("/run/current-system/sw/bin/systemctl",
+	a := commandDigest("/run/current-system/sw/bin/systemctl", "systemctl",
 		[]string{"systemctl", "restart", "sshd"}, "agent", "host1", "/srv")
-	b := commandDigest("/run/current-system/sw/bin/systemctl",
+	b := commandDigest("/run/current-system/sw/bin/systemctl", "systemctl",
 		[]string{"systemctl", "restart", "nginx"}, "agent", "host1", "/srv")
-	c := commandDigest("/tmp/systemctl",
+	c := commandDigest("/tmp/systemctl", "systemctl",
 		[]string{"systemctl", "restart", "sshd"}, "agent", "host1", "/srv")
 	if a == b || a == c {
 		t.Fatalf("digest does not bind argv and path: %s %s %s", a, b, c)
@@ -26,7 +26,7 @@ func TestCommandDigestBindsResolvedPathAndArgv(t *testing.T) {
 }
 
 func TestVerifyClaimsRefusesDigestMismatch(t *testing.T) {
-	digest := commandDigest("/bin/true", []string{"true"}, "agent", "h", "/")
+	digest := commandDigest("/bin/true", "true", []string{"true"}, "agent", "h", "/")
 	good := map[string]string{
 		"claim_command_sha256": digest,
 		"claim_target":         "h",

@@ -132,6 +132,18 @@
                 export NTFY_TEST_TOKEN="$token"
                 export NTFY_TEST_TOPIC="approval-integration"
                 go test -count=1 ./...
+                # Cross-build each GoReleaser target.
+                # The helper priv path is Linux only.
+                # Darwin must still build clean.
+                for os in linux darwin; do
+                  for arch in amd64 arm64; do
+                    for cmd in openbao-plugin-auth-approval bao-approval-helper; do
+                      echo "cross-build $os/$arch $cmd"
+                      CGO_ENABLED=0 GOOS=$os GOARCH=$arch \
+                        go build -buildvcs=false -o /dev/null ./cmd/$cmd
+                    done
+                  done
+                done
                 kill $ntfyPid
                 trap - EXIT
                 runHook postCheck

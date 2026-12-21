@@ -100,7 +100,7 @@ func TestSSHValidationAndArgs(t *testing.T) {
 }
 
 func TestVerifyPrivClaimsCommandAndCwd(t *testing.T) {
-	digest := commandDigest("/bin/true", []string{"true"}, "agent", "h", "/srv")
+	digest := commandDigest("/bin/true", "true", []string{"true"}, "agent", "h", "/srv")
 	meta := map[string]string{
 		"claim_command_sha256": digest,
 		"claim_target":         "h",
@@ -133,6 +133,11 @@ func TestRootOwnedCheckRefusesUserFile(t *testing.T) {
 
 func TestExeHashRecheckRefusesSwap(t *testing.T) {
 	dir := t.TempDir()
+	// A loose umask can make the temp dir group
+	// writable. The root fstat check refuses that.
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	exe := filepath.Join(dir, "prog")
 	elf := append([]byte{0x7f, 'E', 'L', 'F'}, make([]byte, 64)...)
 	if err := os.WriteFile(exe, elf, 0o755); err != nil {
