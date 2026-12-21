@@ -19,6 +19,14 @@ func pathConfig(b *backend) *framework.Path {
 				Type:        framework.TypeDurationSecond,
 				Description: "Lifetime of tokens issued on approval, in seconds or as a duration string.",
 			},
+			"notifier_type": {
+				Type:        framework.TypeString,
+				Description: "Registered notifier provider name. Empty means the default provider.",
+			},
+			"notifier_config": {
+				Type:        framework.TypeMap,
+				Description: "Opaque provider settings map. The provider factory validates its own keys.",
+			},
 		},
 		Operations: map[logical.Operation]framework.OperationHandler{
 			logical.ReadOperation: &framework.PathOperation{
@@ -48,8 +56,10 @@ func (b *backend) handleConfigRead(ctx context.Context, req *logical.Request, d 
 	}
 	return &logical.Response{
 		Data: map[string]interface{}{
-			"token_policies": cfg.TokenPolicies,
-			"token_ttl":      cfg.TokenTTLSeconds,
+			"token_policies":  cfg.TokenPolicies,
+			"token_ttl":       cfg.TokenTTLSeconds,
+			"notifier_type":   cfg.effectiveNotifierType(),
+			"notifier_config": cfg.NotifierConfig,
 		},
 	}, nil
 }
@@ -67,6 +77,18 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 	}
 	if v, ok := d.GetOk("token_ttl"); ok {
 		cfg.TokenTTLSeconds = int64(v.(int))
+	}
+	if v, ok := d.GetOk("notifier_type"); ok {
+		cfg.NotifierType = v.(string)
+	}
+	if v, ok := d.GetOk("notifier_config"); ok {
+		cfg.NotifierConfig = v.(map[string]interface{})
+	}
+	// Run the provider factory before storing, so a bad
+	// provider configuration is rejected at write time. The
+	// handlers name no provider; the registry resolves it.
+	if err := validateNotifierConfig(cfg.NotifierType, cfg.NotifierConfig); err != nil {
+		return logical.ErrorResponse(err.Error()), nil
 	}
 	if err := b.storeConfig(ctx, req.Storage, cfg); err != nil {
 		return nil, err
