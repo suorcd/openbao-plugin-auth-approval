@@ -113,7 +113,10 @@ func (s *pendingStore) add(entry *pendingEntry) bool {
 
 // addBounded stores one entry under a size cap.
 // A cap of zero means no cap. It returns false when full.
-// It never evicts a live entry to make room.
+// It never evicts a live entry to make room. A terminal
+// denied or expired async entry may leave early. Its
+// outcome holds no token. An approved entry never leaves
+// before collection. Unpolled denials cannot wedge the cap.
 func (s *pendingStore) addBounded(entry *pendingEntry, max int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -121,10 +124,37 @@ func (s *pendingStore) addBounded(entry *pendingEntry, max int) bool {
 		return false
 	}
 	if max > 0 && len(s.entries) >= max {
-		return false
+		evicted := false
+		for id, old := range s.entries {
+			if old.async &&
+				(old.state == "denied" || old.state == "expired") {
+				delete(s.entries, id)
+				evicted = true
+				break
+			}
+		}
+		if !evicted {
+			return false
+		}
 	}
 	s.entries[entry.id] = entry
 	return true
+}
+
+// terminalUncollected counts terminal async entries.
+// They wait for poll collection or the grace end. The
+// admin listing shows the count. It shows no detail.
+func (s *pendingStore) terminalUncollected() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	count := 0
+	for _, entry := range s.entries {
+		if entry.async && entry.state != "" &&
+			entry.state != "pending" {
+			count++
+		}
+	}
+	return count
 }
 
 // remove deletes one entry. It is safe to call more than once.
@@ -201,13 +231,17 @@ func (s *pendingStore) len() int {
 	return len(s.entries)
 }
 
-// setOutcome records a terminal async state.
+// setOutcome records a terminal async state. It also
+// marks the entry decided. A late callback after expiry
+// is a refusal. The review page then shows 410 Expired.
+// It never shows Approved for a dead request.
 func (s *pendingStore) setOutcome(id, state string, dec decision) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if entry, ok := s.entries[id]; ok {
 		entry.state = state
 		entry.outcome = dec
+		entry.decided = true
 	}
 }
 
