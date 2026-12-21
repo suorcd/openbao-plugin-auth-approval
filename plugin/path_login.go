@@ -308,6 +308,8 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		return logical.ErrorResponse(err.Error()), nil
 	}
 	entry.agentID = approvalReq.Caller.AgentID
+	entry.notifierType = cfg.effectiveNotifierType()
+	entry.async = d.Get("async").(bool)
 	if !b.pending.addBounded(entry, cfg.maxPending()) {
 		// Full store or id collision. Refuse with a clear
 		// error. Send no notification. Evict nothing.

@@ -270,6 +270,14 @@ path "auth/approval/scopes" {
 path "auth/approval/scopes/*" {
   capabilities = ["create", "read", "update", "delete", "list", "sudo"]
 }
+
+path "auth/approval/pending" {
+  capabilities = ["list", "read", "sudo"]
+}
+
+path "auth/approval/pending/*" {
+  capabilities = ["delete", "update", "sudo"]
+}
 ```
 
 Write the policy with a root token.
@@ -422,6 +430,24 @@ It can also force a single-use token.
 It can never raise a limit past the resolved scope.
 Set `require_review=true` to disable direct actions.
 Then the approver must open the review page to decide.
+
+## Pending requests
+
+An operator can list live pending requests.
+The list needs a root token or sudo capability.
+It shows agent id, age, and notifier type.
+It never shows a capability token or a secret.
+
+```shell
+bao list auth/approval/pending
+bao delete auth/approval/pending/<request-id>
+```
+
+Delete cancels one request.
+The waiting login ends as denied.
+An async login polls as denied after a cancel.
+Pending state is in memory only.
+A plugin reload cancels each waiting login.
 
 ## Providers
 

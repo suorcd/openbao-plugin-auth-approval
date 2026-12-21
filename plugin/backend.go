@@ -74,6 +74,7 @@ func newBackend() *backend {
 			Root: []string{
 				"agents*",
 				"scopes*",
+				"pending*",
 			},
 			SealWrapStorage: []string{
 				configStoragePath,
@@ -87,7 +88,8 @@ func newBackend() *backend {
 			pathCallback(b),
 			pathReview(b),
 			pathPoll(b),
-		}, append(pathAgents(b), pathScopes(b)...)...),
+		}, append(append(pathAgents(b), pathScopes(b)...),
+			pathPending(b)...)...),
 		// Invalidate is where a cached config-derived HTTP
 		// client gets dropped when config changes outside
 		// this process (#14).
