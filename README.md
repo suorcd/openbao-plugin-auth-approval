@@ -460,6 +460,14 @@ A new provider is one file plus an `init()` registration.
 The factory validates its own config keys.
 Core config handlers name no provider.
 
+## Client helpers
+
+The `bao-approval-helper` binary ships in the flake.
+It serves kubectl, privilege, and SSH flows.
+Each run asks approval for one scoped token.
+A NixOS module adds the doas gate for privilege.
+See `nix/README.md` for config and the doas decision.
+
 ## Upgrade
 
 Never overwrite an existing plugin catalog entry.
