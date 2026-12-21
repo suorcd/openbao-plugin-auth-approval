@@ -1,0 +1,192 @@
+package plugin
+
+import (
+	"fmt"
+	"net"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/openbao/openbao/sdk/v2/logical"
+)
+
+// Limits for caller text. A prompt must stay short and clear.
+const (
+	maxAgentIDLength = 64
+	maxReasonLength  = 256
+)
+
+// VerifiedScope holds server-verified facts for one request.
+// The server sets every field. The caller sets none of them.
+type VerifiedScope struct {
+	// MountPoint is the mount path, for example "auth/approval/".
+	MountPoint string
+
+	// GrantedPolicies are the policies approval will grant.
+	// They come from mount config, never from the request.
+	GrantedPolicies []string
+
+	// TokenTTL is the lifetime of the token approval will issue.
+	TokenTTL time.Duration
+
+	// RemoteAddr is the peer address host, with no port.
+	// It is the Nebula overlay address of the caller.
+	// Forwarded headers are ignored in version 0.1.0.
+	RemoteAddr string
+}
+
+// CallerAssertion holds self-reported caller text.
+// Self-reported means the caller chose the values.
+// Do not trust these values as proof of identity.
+// The builder sanitizes both fields before any notifier runs.
+type CallerAssertion struct {
+	AgentID string
+	Reason  string
+}
+
+// sanitizeAgentID checks the self-asserted agent identifier.
+// It rejects a value outside the allowed character set.
+// It rejects a value that is empty or too long.
+func sanitizeAgentID(raw string) (string, error) {
+	if raw == "" {
+		return "", fmt.Errorf("agent_id is required")
+	}
+	if len(raw) > maxAgentIDLength {
+		return "", fmt.Errorf("agent_id must be at most %d characters", maxAgentIDLength)
+	}
+	for _, r := range raw {
+		ok := r >= 'a' && r <= 'z' ||
+			r >= 'A' && r <= 'Z' ||
+			r >= '0' && r <= '9' ||
+			r == '.' || r == '_' || r == '-'
+		if !ok {
+			return "", fmt.Errorf("agent_id may contain only letters, digits, dot, underscore, and hyphen")
+		}
+	}
+	return raw, nil
+}
+
+// sanitizeReason makes caller text safe for one prompt line.
+// It replaces line breaks and tabs with one space.
+// It removes all other control characters.
+// It limits the result to maxReasonLength characters.
+func sanitizeReason(raw string) string {
+	var b strings.Builder
+	lastSpace := true
+	for _, r := range raw {
+		if r == '\n' || r == '\r' || r == '\t' {
+			r = ' '
+		}
+		if unicode.IsControl(r) {
+			continue
+		}
+		if r == ' ' && lastSpace {
+			continue
+		}
+		b.WriteRune(r)
+		lastSpace = r == ' '
+	}
+	out := strings.TrimSpace(b.String())
+	runes := []rune(out)
+	if len(runes) > maxReasonLength {
+		out = strings.TrimSpace(string(runes[:maxReasonLength]))
+	}
+	return out
+}
+
+// normalizeRemoteAddr returns the host part of a peer address.
+// It parses "host:port" and bracketed IPv6 "[fd00::1]:54321".
+// It returns an empty string for an empty input.
+// It returns the input unchanged if parsing fails.
+// Forwarded headers never reach this function.
+func normalizeRemoteAddr(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(raw); err == nil {
+		return host
+	}
+	// A bare IPv6 address has no port. Keep it as is.
+	if ip := net.ParseIP(strings.Trim(raw, "[]")); ip != nil {
+		return ip.String()
+	}
+	return raw
+}
+
+// buildApprovalRequest makes one sanitized approval request.
+// It sets verified facts from config and the connection.
+// It sanitizes caller text one time, here.
+// Every notifier then receives clean input.
+// It returns an error for a bad agent_id.
+func buildApprovalRequest(cfg *mountConfig, req *logical.Request, requestID, agentID, reason, callbackURL string, approveBody, denyBody map[string]interface{}) (ApprovalRequest, error) {
+	cleanID, err := sanitizeAgentID(agentID)
+	if err != nil {
+		return ApprovalRequest{}, err
+	}
+	remoteAddr := ""
+	mountPoint := ""
+	if req != nil {
+		mountPoint = req.MountPoint
+		if req.Connection != nil {
+			// Ignore forwarded headers. The direct mesh
+			// listener is the version 0.1.0 assumption.
+			remoteAddr = normalizeRemoteAddr(req.Connection.RemoteAddr)
+		}
+	}
+	policies := []string{}
+	ttl := time.Duration(0)
+	if cfg != nil {
+		policies = append(policies, cfg.TokenPolicies...)
+		ttl = cfg.tokenTTL()
+	}
+	return ApprovalRequest{
+		RequestID:   requestID,
+		CallbackURL: callbackURL,
+		Verified: VerifiedScope{
+			MountPoint:      mountPoint,
+			GrantedPolicies: policies,
+			TokenTTL:        ttl,
+			RemoteAddr:      remoteAddr,
+		},
+		Caller: CallerAssertion{
+			AgentID: cleanID,
+			Reason:  sanitizeReason(reason),
+		},
+		ApproveBody: approveBody,
+		DenyBody:    denyBody,
+	}, nil
+}
+
+// FormatPrompt renders the approval prompt text.
+// Verified facts come first, in their own section.
+// Caller text comes last, marked as unverified.
+// Providers may use this text as the message body.
+func FormatPrompt(req ApprovalRequest) string {
+	var b strings.Builder
+	b.WriteString("Verified by the server:\n")
+	if req.Verified.MountPoint != "" {
+		fmt.Fprintf(&b, "Mount: %s\n", req.Verified.MountPoint)
+	}
+	if len(req.Verified.GrantedPolicies) > 0 {
+		fmt.Fprintf(&b, "Policies on approval: %s\n",
+			strings.Join(req.Verified.GrantedPolicies, ", "))
+	} else {
+		b.WriteString("Policies on approval: none configured\n")
+	}
+	if req.Verified.TokenTTL > 0 {
+		fmt.Fprintf(&b, "Token lifetime: %s\n", req.Verified.TokenTTL)
+	}
+	if req.Verified.RemoteAddr != "" {
+		fmt.Fprintf(&b, "Source address: %s\n", req.Verified.RemoteAddr)
+	}
+	fmt.Fprintf(&b, "Request: %s\n", req.RequestID)
+	b.WriteString("\nUnverified caller text. The caller chose these values:\n")
+	fmt.Fprintf(&b, "Agent (self-reported): %s\n", req.Caller.AgentID)
+	reason := req.Caller.Reason
+	if reason == "" {
+		reason = "(no reason given)"
+	}
+	fmt.Fprintf(&b, "Reason (self-reported): %s", reason)
+	return b.String()
+}

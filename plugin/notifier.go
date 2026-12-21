@@ -13,13 +13,15 @@ import (
 const DefaultNotifierType = "ntfy"
 
 // ApprovalRequest is what a Notifier renders for the approver.
-// Caller-supplied fields are sanitized before construction
-// (#15); providers must treat AgentID and Reason as unverified.
+// Verified holds server-verified facts.
+// Caller holds sanitized, self-reported caller text.
+// Providers must show the two groups separately.
+// Providers must mark caller text as unverified.
 type ApprovalRequest struct {
 	RequestID   string
-	AgentID     string
-	Reason      string
 	CallbackURL string
+	Verified    VerifiedScope
+	Caller      CallerAssertion
 
 	// ApproveBody and DenyBody are the exact callback payloads
 	// for each decision, capability token included (#5). A
