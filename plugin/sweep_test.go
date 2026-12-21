@@ -103,7 +103,7 @@ func TestConfigValidationTable(t *testing.T) {
 func TestPendingStoreRemovalAndCap(t *testing.T) {
 	store := newPendingStore()
 	mk := func(id string) *pendingEntry {
-		return &pendingEntry{id: id, decision: make(chan bool, 1)}
+		return &pendingEntry{id: id, decision: make(chan decision, 1)}
 	}
 	if !store.addBounded(mk("a"), 2) || !store.addBounded(mk("b"), 2) {
 		t.Fatal("add under cap failed")
@@ -136,7 +136,7 @@ func TestCapabilityTokenConcurrentDecideOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := &pendingEntry{id: "x", secret: secret,
-		decision: make(chan bool, 1)}
+		decision: make(chan decision, 1)}
 	store.add(entry)
 	var wg sync.WaitGroup
 	var mu sync.Mutex

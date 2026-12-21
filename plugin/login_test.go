@@ -240,7 +240,7 @@ func TestLoginCleanCancelsWait(t *testing.T) {
 
 func TestPendingStoreDecideOnce(t *testing.T) {
 	store := newPendingStore()
-	entry := &pendingEntry{id: "x", decision: make(chan bool, 1)}
+	entry := &pendingEntry{id: "x", decision: make(chan decision, 1)}
 	if !store.add(entry) {
 		t.Fatal("first add failed")
 	}
@@ -253,7 +253,7 @@ func TestPendingStoreDecideOnce(t *testing.T) {
 	if store.decide("x", true) {
 		t.Fatal("second decide succeeded")
 	}
-	if got := <-entry.decision; !got {
+	if got := <-entry.decision; !got.approved {
 		t.Fatal("decision = false, want true")
 	}
 }

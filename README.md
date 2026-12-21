@@ -246,6 +246,49 @@ keeps the self-asserted alpha flow.
 Set `disabled=true` on an agent to stop its logins.
 Delete the agent record to remove the enrollment.
 
+## Scope profiles
+
+A scope profile is a named preset.
+It maps one friendly name to policies and limits.
+Scope administration needs a root token or sudo capability.
+
+```shell
+bao write auth/approval/scopes/deploy \
+    title="Production deploy" \
+    description="Deploy to production hosts." \
+    policies=deploy-prod \
+    default_ttl=300 \
+    max_ttl=900 \
+    token_num_uses=2 \
+    required_claims=target
+```
+
+Grant the scope in the agent `allowed_scopes` list.
+The agent then requests the scope at login.
+
+```shell
+bao write auth/approval/login \
+    agent_id=bot-1 \
+    agent_token="$AGENT_TOKEN" \
+    scope=deploy \
+    requested_ttl=600 \
+    claims='{"target":"web01"}' \
+    reason="deploy the new build"
+```
+
+The `claims` map needs JSON in the bao CLI.
+A scope login needs enrolled identity.
+A scope outside `allowed_scopes` fails before notification.
+A missing required claim also fails before notification.
+The effective lifetime is the requested value, clamped.
+Clamped means cut to `max_ttl` if the request is larger.
+No requested value means `default_ttl` applies.
+`token_num_uses` limits token uses. Zero means no limit.
+Each authenticated request uses one use.
+That includes `auth/token/lookup-self`.
+A one-use token burns its use on a lookup-self check.
+Budget uses for each call the helper must make.
+
 ## Providers
 
 | Provider | Transport | Decision path |

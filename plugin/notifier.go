@@ -27,6 +27,10 @@ type ApprovalRequest struct {
 	// for each decision, capability token included (#5). A
 	// provider either posts them itself, as ntfy action
 	// buttons do, or links to a review page that does (#20).
+	// Claims are validated caller values, for example a
+	// target host. They are not proof by themselves.
+	Claims map[string]string
+
 	ApproveBody map[string]interface{}
 	DenyBody    map[string]interface{}
 }

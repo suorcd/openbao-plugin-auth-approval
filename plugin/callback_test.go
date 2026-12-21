@@ -70,7 +70,7 @@ func TestViewTokenDiffersFromActionToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := &pendingEntry{id: "x", secret: secret,
-		decision: make(chan bool, 1)}
+		decision: make(chan decision, 1)}
 	store.add(entry)
 	if entry.viewToken() == entry.actionToken() {
 		t.Fatal("view and action tokens are equal")

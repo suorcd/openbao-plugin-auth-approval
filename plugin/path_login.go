@@ -29,6 +29,18 @@ func pathLogin(b *backend) *framework.Path {
 				Type:        framework.TypeString,
 				Description: "Enrollment token for agent_id. Required when require_enrollment is true. Always checked when presented.",
 			},
+			"scope": {
+				Type:        framework.TypeString,
+				Description: "Scope profile name. Requires enrolled identity and an allowed_scopes grant.",
+			},
+			"requested_ttl": {
+				Type:        framework.TypeDurationSecond,
+				Description: "Requested token lifetime in seconds. A scope clamps it to max_ttl.",
+			},
+			"claims": {
+				Type:        framework.TypeMap,
+				Description: "Structured claim values. The bao CLI needs JSON for this map.",
+			},
 			"reason": {
 				Type:        framework.TypeString,
 				Description: "Caller-supplied justification shown to the approver, sanitized and labeled unverified (#15).",
@@ -105,7 +117,7 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	entry := &pendingEntry{
 		id:        requestID,
 		createdAt: time.Now(),
-		decision:  make(chan bool, 1),
+		decision:  make(chan decision, 1),
 		secret:    secret,
 	}
 	actionToken := entry.actionToken()
@@ -134,10 +146,45 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		if err != nil {
 			return logical.ErrorResponse(err.Error()), nil
 		}
-		if len(agent.AllowedPolicies) == 0 {
+		if len(agent.AllowedPolicies) == 0 && d.Get("scope").(string) == "" {
 			return logical.ErrorResponse(
 				"enrolled agent has no allowed_policies for a login without a scope"), nil
 		}
+	}
+	claims, err := parseClaims(d.Get("claims").(map[string]interface{}))
+	if err != nil {
+		return logical.ErrorResponse(err.Error()), nil
+	}
+	var scope *scopeProfile
+	tokenTTL := cfg.tokenTTL()
+	maxTTL := cfg.tokenTTL()
+	numUses := 0
+	if scopeName := d.Get("scope").(string); scopeName != "" {
+		if agent == nil {
+			return logical.ErrorResponse(
+				"scope login requires enrolled identity"), nil
+		}
+		if !containsName(agent.AllowedScopes, scopeName) {
+			return logical.ErrorResponse(
+				"agent may not request this scope"), nil
+		}
+		scope, err = b.loadScope(ctx, req.Storage, scopeName)
+		if err != nil {
+			return nil, err
+		}
+		if scope == nil {
+			return logical.ErrorResponse("scope not found"), nil
+		}
+		for _, key := range scope.RequiredClaims {
+			if claims[key] == "" {
+				return logical.ErrorResponse(
+					"missing required claim: " + key), nil
+			}
+		}
+		requested := time.Duration(d.Get("requested_ttl").(int)) * time.Second
+		tokenTTL = scope.effectiveTTL(requested)
+		maxTTL = scope.maxTTL()
+		numUses = scope.TokenNumUses
 	}
 	approvalReq, err := buildApprovalRequest(cfg, req, requestID,
 		agentID, d.Get("reason").(string),
@@ -150,8 +197,19 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		grantedPolicies = append([]string{}, agent.AllowedPolicies...)
 		approvalReq.Verified.Enrolled = true
 		approvalReq.Verified.AgentID = agent.Name
-		approvalReq.Verified.GrantedPolicies = grantedPolicies
 	}
+	if scope != nil {
+		grantedPolicies = append([]string{}, scope.Policies...)
+		approvalReq.Verified.ScopeName = scope.Name
+		approvalReq.Verified.ScopeTitle = scope.Title
+		approvalReq.Verified.ScopeDescription = scope.Description
+		approvalReq.Verified.TokenNumUses = numUses
+	}
+	approvalReq.Verified.GrantedPolicies = grantedPolicies
+	approvalReq.Verified.TokenTTL = tokenTTL
+	approvalReq.Claims = claims
+	entry.request = approvalReq
+	entry.expiresAt = entry.createdAt.Add(cfg.approvalTimeout())
 	// Pace the caller before any cost. A refused login
 	// sends no notification.
 	if !b.limiter.allow(approvalReq.Verified.RemoteAddr) {
@@ -181,8 +239,8 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	timer := time.NewTimer(cfg.approvalTimeout())
 	defer timer.Stop()
 	select {
-	case approved := <-entry.decision:
-		if !approved {
+	case dec := <-entry.decision:
+		if !dec.approved {
 			return nil, logical.ErrPermissionDenied
 		}
 		metadata := map[string]string{
@@ -191,10 +249,20 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 			"notifier_type":    cfg.effectiveNotifierType(),
 			"granted_policies": strings.Join(grantedPolicies, ","),
 		}
+		if dec.ttlOverride > 0 && dec.ttlOverride < tokenTTL {
+			tokenTTL = dec.ttlOverride
+		}
+		if dec.forceSingleUse {
+			numUses = 1
+		}
+		if scope != nil {
+			metadata["scope"] = scope.Name
+		}
 		auth := &logical.Auth{
 			Policies:    grantedPolicies,
-			TTL:         cfg.tokenTTL(),
-			MaxTTL:      cfg.tokenTTL(),
+			TTL:         tokenTTL,
+			MaxTTL:      maxTTL,
+			NumUses:     numUses,
 			Renewable:   false,
 			DisplayName: approvalReq.Caller.AgentID,
 			Metadata:    metadata,

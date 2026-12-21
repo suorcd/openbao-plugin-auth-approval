@@ -66,17 +66,19 @@ func newBackend() *backend {
 			// is never unauthenticated.
 			Root: []string{
 				"agents*",
+				"scopes*",
 			},
 			SealWrapStorage: []string{
 				configStoragePath,
 				agentsStoragePrefix,
+				scopesStoragePrefix,
 			},
 		},
 		Paths: append([]*framework.Path{
 			pathConfig(b),
 			pathLogin(b),
 			pathCallback(b),
-		}, pathAgents(b)...),
+		}, append(pathAgents(b), pathScopes(b)...)...),
 		// Invalidate is where a cached config-derived HTTP
 		// client gets dropped when config changes outside
 		// this process (#14).
