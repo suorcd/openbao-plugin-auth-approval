@@ -191,18 +191,34 @@ func (s *pendingStore) decideVerifiedDecision(id, token string, dec decision) bo
 	return true
 }
 
-// lookupView returns one entry for a valid view token.
+// lookupView returns one live entry for a valid token.
 // It does not consume the entry.
 // The review page in #20 reads through this method.
 // It returns nil for an unknown id or a bad token.
+// It returns nil after a decision is recorded.
+// A decided async entry waits for poll collection.
+// The review page must not show a live form for it.
 func (s *pendingStore) lookupView(id, token string) *pendingEntry {
+	entry, _ := s.lookupViewState(id, token)
+	return entry
+}
+
+// lookupViewState is lookupView with a decided flag.
+// The flag is true only for a valid view token on an
+// entry with a recorded decision. The review page
+// uses it to show Expired, not Not Found.
+func (s *pendingStore) lookupViewState(id, token string) (*pendingEntry, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.entries[id]
 	if !ok || !tokenMatches(entry.viewToken(), token) {
-		return nil
+		return nil, false
 	}
-	return entry
+	if entry.decided ||
+		(entry.state != "" && entry.state != "pending") {
+		return nil, true
+	}
+	return entry, false
 }
 
 // decide consumes one entry and sends the decision.

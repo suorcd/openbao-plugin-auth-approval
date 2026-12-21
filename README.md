@@ -440,10 +440,17 @@ It never shows a capability token or a secret.
 
 ```shell
 bao list auth/approval/pending
+bao read auth/approval/pending
 bao delete auth/approval/pending/<request-id>
 ```
 
-Delete cancels one request.
+`bao list` shows live request ids only.
+`bao read` shows each request in full.
+It also shows terminal async entries.
+A terminal entry waits for poll collection.
+Its id, state, and age appear in `terminal_keys`.
+Delete a terminal entry by id to free its slot.
+Delete cancels one live request.
 The waiting login ends as denied.
 An async login polls as denied after a cancel.
 Pending state is in memory only.

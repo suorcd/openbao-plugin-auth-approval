@@ -98,6 +98,38 @@ func (s *pendingStore) snapshot() []pendingSummary {
 	return out
 }
 
+// terminalSummary is the admin view of one terminal
+// async entry. It holds no token or caller text.
+type terminalSummary struct {
+	id        string
+	state     string
+	createdAt time.Time
+}
+
+// terminalSnapshot returns terminal async entries.
+// An operator uses the ids to free slots by hand.
+func (s *pendingStore) terminalSnapshot() []terminalSummary {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []terminalSummary{}
+	for _, entry := range s.entries {
+		if !entry.async {
+			continue
+		}
+		if entry.state == "" || entry.state == "pending" {
+			continue
+		}
+		out = append(out, terminalSummary{
+			id: entry.id, state: entry.state,
+			createdAt: entry.createdAt,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].createdAt.Before(out[j].createdAt)
+	})
+	return out
+}
+
 // cancel denies one live pending request by id. It
 // returns false for an unknown id. A synchronous entry
 // leaves the store at once, which frees its pending
@@ -149,12 +181,23 @@ func (b *backend) handlePendingList(ctx context.Context, req *logical.Request, d
 			"expires_at":    one.expiresAt.UTC().Format(time.RFC3339),
 		}
 	}
+	terminal := []map[string]interface{}{}
+	for _, one := range b.pending.terminalSnapshot() {
+		terminal = append(terminal, map[string]interface{}{
+			"id":          one.id,
+			"state":       one.state,
+			"age_seconds": int64(now.Sub(one.createdAt).Seconds()),
+		})
+	}
 	return &logical.Response{Data: map[string]interface{}{
 		"keys":     keys,
 		"requests": requests,
 		// Terminal async entries hold slots until poll
 		// or grace. The count makes that cost visible.
-		"terminal_uncollected_count": b.pending.terminalUncollected(),
+		// The keys name each entry. An operator can
+		// delete one by id to free its slot at once.
+		"terminal_uncollected_count": len(terminal),
+		"terminal_keys":              terminal,
 	}}, nil
 }
 
