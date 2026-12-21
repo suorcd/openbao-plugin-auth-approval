@@ -2,7 +2,12 @@ package plugin
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
+	"fmt"
+	"strings"
+	"time"
 
 	"github.com/openbao/openbao/sdk/v2/framework"
 	"github.com/openbao/openbao/sdk/v2/logical"
@@ -34,8 +39,32 @@ func pathLogin(b *backend) *framework.Path {
 			},
 		},
 		HelpSynopsis:    "Request human approval for a token.",
-		HelpDescription: "Unauthenticated. The pending-request flow lands in #4; until then this validates configuration and refuses.",
+		HelpDescription: "Unauthenticated. The request waits for a human decision on the callback path, a timeout, or a disconnect.",
 	}
+}
+
+// newRequestID returns a 256-bit random request identifier.
+// It uses URL-safe base64 with no padding.
+func newRequestID() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("generate request id: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+// callbackURL builds the callback URL for one mount.
+// The base is the public base URL of the OpenBao server.
+// The result adds "/v1/", the mount point, and "callback".
+func callbackURL(cfg *mountConfig, mountPoint string) (string, error) {
+	base := strings.TrimRight(strings.TrimSpace(cfg.CallbackBaseURL), "/")
+	if base == "" {
+		return "", errors.New("callback_base_url is not configured: write auth/approval/config first")
+	}
+	if mountPoint == "" {
+		mountPoint = "auth/approval/"
+	}
+	return base + "/v1/" + strings.Trim(mountPoint, "/") + "/callback", nil
 }
 
 func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
@@ -46,7 +75,80 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	if cfg == nil {
 		return logical.ErrorResponse(errNotConfigured.Error()), nil
 	}
-	return logical.ErrorResponse("login flow not implemented yet (#4)"), nil
+	cbURL, err := callbackURL(cfg, req.MountPoint)
+	if err != nil {
+		return logical.ErrorResponse(err.Error()), nil
+	}
+	requestID, err := newRequestID()
+	if err != nil {
+		return nil, err
+	}
+	approveBody := map[string]interface{}{
+		"request_id": requestID,
+		"action":     "approve",
+	}
+	denyBody := map[string]interface{}{
+		"request_id": requestID,
+		"action":     "deny",
+	}
+	approvalReq, err := buildApprovalRequest(cfg, req, requestID,
+		d.Get("agent_id").(string), d.Get("reason").(string),
+		cbURL, approveBody, denyBody)
+	if err != nil {
+		return logical.ErrorResponse(err.Error()), nil
+	}
+	notifier, err := b.newNotifier(cfg)
+	if err != nil {
+		return logical.ErrorResponse(err.Error()), nil
+	}
+	entry := &pendingEntry{
+		id:        requestID,
+		agentID:   approvalReq.Caller.AgentID,
+		createdAt: time.Now(),
+		decision:  make(chan bool, 1),
+	}
+	if !b.pending.add(entry) {
+		return nil, errors.New("request id collision: try again")
+	}
+	// Always remove the entry. A decision consumes it first.
+	// Remove is safe after a decision.
+	defer b.pending.remove(requestID)
+
+	if err := notifier.Send(ctx, approvalReq); err != nil {
+		return logical.ErrorResponse(
+			fmt.Sprintf("send approval request: %v", err)), nil
+	}
+
+	timer := time.NewTimer(cfg.approvalTimeout())
+	defer timer.Stop()
+	select {
+	case approved := <-entry.decision:
+		if !approved {
+			return nil, logical.ErrPermissionDenied
+		}
+		return &logical.Response{
+			Auth: &logical.Auth{
+				Policies:    append([]string{}, cfg.TokenPolicies...),
+				TTL:         cfg.tokenTTL(),
+				MaxTTL:      cfg.tokenTTL(),
+				Renewable:   false,
+				DisplayName: approvalReq.Caller.AgentID,
+				Metadata: map[string]string{
+					"agent_id":      approvalReq.Caller.AgentID,
+					"request_id":    requestID,
+					"notifier_type": cfg.effectiveNotifierType(),
+				},
+			},
+		}, nil
+	case <-timer.C:
+		return logical.ErrorResponse(
+			"approval request timed out"), nil
+	case <-b.ctx.Done():
+		return logical.ErrorResponse(
+			"approval request canceled: plugin is shutting down"), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func pathCallback(b *backend) *framework.Path {
@@ -71,10 +173,26 @@ func pathCallback(b *backend) *framework.Path {
 			},
 		},
 		HelpSynopsis:    "Approve or deny a pending login.",
-		HelpDescription: "Unauthenticated, authenticated by per-request capability token from #5. Stub until #4/#5.",
+		HelpDescription: "Unauthenticated. A valid decision consumes the pending request one time only.",
 	}
 }
 
 func (b *backend) handleCallback(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
-	return logical.ErrorResponse("callback flow not implemented yet (#4/#5)"), nil
+	requestID := d.Get("request_id").(string)
+	var approved bool
+	switch d.Get("action").(string) {
+	case "approve":
+		approved = true
+	case "deny":
+		approved = false
+	default:
+		return logical.ErrorResponse(
+			"action must be approve or deny"), nil
+	}
+	if !b.pending.decide(requestID, approved) {
+		return logical.ErrorResponse("request not found"), nil
+	}
+	return &logical.Response{
+		Data: map[string]interface{}{"status": "recorded"},
+	}, nil
 }

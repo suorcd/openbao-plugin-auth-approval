@@ -31,6 +31,14 @@ func pathConfig(b *backend) *framework.Path {
 				Type:        framework.TypeString,
 				Description: "Optional PEM CA bundle added to system roots for outbound notifier calls.",
 			},
+			"callback_base_url": {
+				Type:        framework.TypeString,
+				Description: "Public base URL of this OpenBao server. The callback URL adds /v1/, the mount point, and callback.",
+			},
+			"timeout_seconds": {
+				Type:        framework.TypeDurationSecond,
+				Description: "Maximum approval wait in seconds. Zero means the default, below the default client timeout.",
+			},
 			"tls_server_name": {
 				Type:        framework.TypeString,
 				Description: "Optional TLS server name override for outbound notifier calls.",
@@ -71,8 +79,10 @@ func (b *backend) handleConfigRead(ctx context.Context, req *logical.Request, d 
 			// read; *_set booleans report presence (#14).
 			"notifier_config": redactNotifierConfig(
 				declaredSecretKeys(cfg.effectiveNotifierType()), cfg.NotifierConfig),
-			"ca_cert":         cfg.CACert,
-			"tls_server_name": cfg.TLSServerName,
+			"callback_base_url": cfg.CallbackBaseURL,
+			"timeout_seconds":   cfg.TimeoutSeconds,
+			"ca_cert":           cfg.CACert,
+			"tls_server_name":   cfg.TLSServerName,
 		},
 	}, nil
 }
@@ -103,6 +113,12 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 			declaredSecretKeys(cfg.effectiveNotifierType()),
 			cfg.NotifierConfig, v.(map[string]interface{}))
 		notifierTouched = true
+	}
+	if v, ok := d.GetOk("callback_base_url"); ok {
+		cfg.CallbackBaseURL = v.(string)
+	}
+	if v, ok := d.GetOk("timeout_seconds"); ok {
+		cfg.TimeoutSeconds = int64(v.(int))
 	}
 	if v, ok := d.GetOk("ca_cert"); ok {
 		cfg.CACert = v.(string)
