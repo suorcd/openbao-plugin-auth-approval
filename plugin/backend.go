@@ -103,6 +103,16 @@ type mountConfig struct {
 	// provider keys; each factory validates its own keys.
 	// Decision recorded on #2 before this code landed.
 	NotifierConfig map[string]interface{} `json:"notifier_config"`
+
+	// CACert is an optional PEM bundle added to system roots
+	// for outbound notifier calls, for self-hosted notifiers
+	// behind an internal CA. A CA bundle is not a secret.
+	CACert string `json:"ca_cert"`
+
+	// TLSServerName overrides the TLS server name for outbound
+	// notifier calls, for mesh addresses that do not match the
+	// certificate.
+	TLSServerName string `json:"tls_server_name"`
 }
 
 func (c *mountConfig) effectiveNotifierType() string {

@@ -49,27 +49,58 @@ type NotifierDeps struct {
 // configuration is rejected before it is stored.
 type NotifierFactory func(deps NotifierDeps) (Notifier, error)
 
+type registryEntry struct {
+	factory    NotifierFactory
+	secretKeys map[string]bool
+}
+
 var (
 	registryMu sync.RWMutex
-	registry   = map[string]NotifierFactory{}
+	registry   = map[string]registryEntry{}
 )
 
 // RegisterNotifier adds a provider to the registry. Providers
 // call it from init(), so a new provider is one file plus its
 // registration, with no config handler edits.
 func RegisterNotifier(name string, factory NotifierFactory) error {
+	return RegisterNotifierWithSecrets(name, factory, nil)
+}
+
+// RegisterNotifierWithSecrets also declares which config keys
+// are credentials. Declared keys are write-only even when the
+// name does not match the secret suffix convention (#14).
+func RegisterNotifierWithSecrets(name string, factory NotifierFactory, secretKeys []string) error {
 	if name == "" {
 		return fmt.Errorf("notifier name must not be empty")
 	}
 	if factory == nil {
 		return fmt.Errorf("notifier %q factory must not be nil", name)
 	}
+	declared := make(map[string]bool, len(secretKeys))
+	for _, k := range secretKeys {
+		declared[k] = true
+	}
 	registryMu.Lock()
 	defer registryMu.Unlock()
 	if _, exists := registry[name]; exists {
 		return fmt.Errorf("notifier %q is already registered", name)
 	}
-	registry[name] = factory
+	registry[name] = registryEntry{factory: factory, secretKeys: declared}
+	return nil
+}
+
+// declaredSecretKeys returns the secret keys a provider
+// declared at registration, empty for unknown providers. The
+// suffix convention still applies to their config.
+func declaredSecretKeys(notifierType string) map[string]bool {
+	if notifierType == "" {
+		notifierType = DefaultNotifierType
+	}
+	registryMu.RLock()
+	defer registryMu.RUnlock()
+	if entry, ok := registry[notifierType]; ok {
+		return entry.secretKeys
+	}
 	return nil
 }
 
@@ -94,14 +125,14 @@ func lookupFactory(notifierType string) (string, NotifierFactory, error) {
 		notifierType = DefaultNotifierType
 	}
 	registryMu.RLock()
-	factory, ok := registry[notifierType]
+	entry, ok := registry[notifierType]
 	registryMu.RUnlock()
 	if !ok {
 		return notifierType, nil, fmt.Errorf(
 			"unknown notifier_type %q: registered notifiers are %v",
 			notifierType, RegisteredNotifiers())
 	}
-	return notifierType, factory, nil
+	return notifierType, entry.factory, nil
 }
 
 // NewNotifier constructs the named notifier, defaulting to
