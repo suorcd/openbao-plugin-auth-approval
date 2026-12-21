@@ -25,8 +25,10 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -385,7 +387,17 @@ func privCommandClaim(exe string, argv []string) (string, string, error) {
 		command += " as " + applet
 	}
 	if len(argv) > 1 {
-		command += " " + strings.Join(argv[1:], " ")
+		// Quote args with whitespace or quotes. The
+		// approver must see exact argument boundaries.
+		quoted := make([]string, len(argv)-1)
+		for i, arg := range argv[1:] {
+			if arg == "" || strings.ContainsAny(arg, " \t\"'$\\") {
+				quoted[i] = strconv.Quote(arg)
+			} else {
+				quoted[i] = arg
+			}
+		}
+		command += " " + strings.Join(quoted, " ")
 	}
 	return command, applet, nil
 }
@@ -420,6 +432,46 @@ func splitSubcommand(args []string) ([]string, []string) {
 		}
 	}
 	return args, nil
+}
+
+// checkArgv0Ownership guards multicall applet choice.
+// A path with a slash names the applet through its base
+// name. That path and its parent must be root-owned and
+// not group or world writable. A user symlink in /tmp
+// must not pick an applet name for a root binary. A
+// bare name has no path to check. Resolution and the
+// root checks on the target still apply.
+func checkArgv0Ownership(argv0 string) error {
+	if !strings.Contains(argv0, "/") {
+		return nil
+	}
+	info, err := os.Lstat(argv0)
+	if err != nil {
+		return err
+	}
+	if err := checkRootOwnedInfo(info, argv0); err != nil {
+		return err
+	}
+	return checkRootOwned(filepath.Dir(argv0))
+}
+
+// watchSignals runs cleanup on SIGINT or SIGTERM, then
+// exits nonzero. Deferred cleanup alone does not run
+// on a signal. SSH key material must not survive one.
+func watchSignals(sigs chan os.Signal, cleanup func(), exit func(int)) func() {
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-sigs:
+			cleanup()
+			exit(130)
+		case <-done:
+		}
+	}()
+	return func() {
+		signal.Stop(sigs)
+		close(done)
+	}
 }
 
 // resolveExe returns the canonical absolute path of a
@@ -533,6 +585,9 @@ func runSSH(cfg *config, c *client, principal, target string, rest []string) err
 		return err
 	}
 	defer cleanup()
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	defer watchSignals(sigs, cleanup, os.Exit)()
 	scope := cfg.SSHScope
 	if scope == "" {
 		scope = "ssh"

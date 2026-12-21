@@ -92,4 +92,6 @@ release:
     bao plugin register -sha256=$SHA256 -command="openbao-plugin-auth-approval" -version={{ .Tag }} auth openbao-plugin-auth-approval
     ```
   footer: |
+    {{- if .PreviousTag }}
     **Full Changelog**: https://github.com/suorcd/openbao-plugin-auth-approval/compare/{{ .PreviousTag }}...{{ .Tag }}
+    {{- end }}

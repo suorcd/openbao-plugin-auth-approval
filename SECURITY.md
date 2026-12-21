@@ -151,8 +151,13 @@ Scope administration needs a root token or sudo capability.
 The review page is unauthenticated at the HTTP layer.
 A per-request view token gates it in constant time.
 The view token is distinct from the action token.
-It cannot approve or deny a request.
-GET never mutates state.
+GET never mutates state. A scanner cannot approve.
+But the live page embeds the action token in its form.
+Any holder of a live review URL can fetch that form.
+That holder can then approve or deny the request.
+So a review URL carries full approval authority.
+That authority ends at decision or expiry.
+Treat the review URL as a secret until then.
 All caller text is HTML-escaped by html/template.
 The form posts the action token to the callback path.
 Reviewer overrides can only lower lifetime or uses.

@@ -61,6 +61,9 @@ func newNtfyNotifier(deps NotifierDeps) (Notifier, error) {
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return nil, fmt.Errorf("ntfy_url must be an http or https URL with a host")
 	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return nil, fmt.Errorf("ntfy_url must not contain a query or fragment")
+	}
 	topic := configString(cfg, "ntfy_topic", "topic")
 	if topic == "" {
 		return nil, fmt.Errorf("ntfy_topic is required")
