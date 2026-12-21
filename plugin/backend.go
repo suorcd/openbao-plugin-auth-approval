@@ -1,0 +1,136 @@
+package plugin
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/openbao/openbao/sdk/v2/framework"
+	"github.com/openbao/openbao/sdk/v2/logical"
+)
+
+// RunningVersion is set by main from the ldflags-stamped version
+// before ServeMultiplex. It must be a v-prefixed semantic version.
+var RunningVersion = "v0.0.0-dev"
+
+// configStoragePath is the single storage entry holding mount
+// configuration. It is seal-wrapped where the seal supports it,
+// because notifier credentials live inside it from #14 on.
+const configStoragePath = "config"
+
+type backend struct {
+	*framework.Backend
+
+	// mu guards the cached outbound HTTP client built from
+	// config in #14. Declared now so the backend shape is
+	// stable across the first three PRs.
+	mu         sync.Mutex
+	httpClient *cachedClient
+}
+
+// Factory is the plugin entrypoint OpenBao calls per mount.
+func Factory(ctx context.Context, conf *logical.BackendConfig) (logical.Backend, error) {
+	b := newBackend()
+	if err := b.Setup(ctx, conf); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func newBackend() *backend {
+	b := &backend{}
+	b.Backend = &framework.Backend{
+		Help:           strings.TrimSpace(backendHelp),
+		BackendType:    logical.TypeCredential,
+		RunningVersion: RunningVersion,
+		PathsSpecial: &logical.Paths{
+			Unauthenticated: []string{
+				"login",
+				"callback",
+			},
+			SealWrapStorage: []string{
+				configStoragePath,
+			},
+		},
+		Paths: []*framework.Path{
+			pathConfig(b),
+			pathLogin(b),
+			pathCallback(b),
+		},
+		// Invalidate is where a cached config-derived HTTP
+		// client gets dropped when config changes outside
+		// this process (#14).
+		Invalidate: b.invalidate,
+		Clean:      b.clean,
+	}
+	return b
+}
+
+func (b *backend) invalidate(ctx context.Context, key string) {
+	if key == configStoragePath {
+		b.clearHTTPClient()
+	}
+}
+
+// clean runs on plugin reload, step-down, or seal. In-flight
+// login waits get canceled here once #4 lands; for now it drops
+// the cached HTTP client so no stale CA pool survives a reload.
+func (b *backend) clean(ctx context.Context) {
+	b.clearHTTPClient()
+}
+
+// mountConfig is the stored configuration for one mount. Provider
+// settings join it as an opaque map in #2; credential hygiene
+// over that map lands in #14.
+type mountConfig struct {
+	// TokenPolicies are attached to every token this mount
+	// issues on approval. Per-agent scoping is #13/#19; until
+	// then, mounting twice with different policies is the
+	// documented tiering pattern.
+	TokenPolicies []string `json:"token_policies"`
+
+	// TokenTTLSeconds bounds issued token lifetime.
+	TokenTTLSeconds int64 `json:"token_ttl_seconds"`
+}
+
+func (c *mountConfig) tokenTTL() time.Duration {
+	if c == nil || c.TokenTTLSeconds <= 0 {
+		return 5 * time.Minute
+	}
+	return time.Duration(c.TokenTTLSeconds) * time.Second
+}
+
+func (b *backend) loadConfig(ctx context.Context, s logical.Storage) (*mountConfig, error) {
+	entry, err := s.Get(ctx, configStoragePath)
+	if err != nil {
+		return nil, err
+	}
+	if entry == nil {
+		return nil, nil
+	}
+	cfg := &mountConfig{}
+	if err := entry.DecodeJSON(cfg); err != nil {
+		return nil, fmt.Errorf("decoding stored config: %w", err)
+	}
+	return cfg, nil
+}
+
+func (b *backend) storeConfig(ctx context.Context, s logical.Storage, cfg *mountConfig) error {
+	entry, err := logical.StorageEntryJSON(configStoragePath, cfg)
+	if err != nil {
+		return err
+	}
+	return s.Put(ctx, entry)
+}
+
+const backendHelp = `
+The approval auth backend issues short-lived OpenBao tokens only
+after a human approves the login through an out-of-band notifier.
+
+Configure the mount at auth/approval/config, then agents call
+auth/approval/login. Approval and denial arrive on the
+unauthenticated auth/approval/callback path, authenticated by
+per-request capability tokens.
+`
