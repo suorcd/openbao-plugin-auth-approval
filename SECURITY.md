@@ -168,3 +168,13 @@ The human approves the exact claim values shown.
 Token metadata then binds the token to those values.
 A helper must still check the claim against its own input.
 A digest claim only helps if the helper recomputes it.
+
+## Async poll
+
+The poll token is a per-request capability token.
+It differs from the action and view tokens.
+A wrong poll token collects nothing.
+A terminal result collects one time only.
+An unknown request polls as expired.
+Polling never extends the pending lifetime.
+Async entries count against the pending cap.

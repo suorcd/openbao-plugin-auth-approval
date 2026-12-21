@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"github.com/openbao/openbao/sdk/v2/logical"
 	"sync"
 	"time"
 )
@@ -33,6 +34,20 @@ type pendingEntry struct {
 	// expiresAt bounds the pending lifetime.
 	expiresAt time.Time
 
+	// decided marks a consumed decision. A second
+	// decision for one id can not replay the first.
+	decided bool
+
+	// state is pending, approved, denied, or expired.
+	// Async poll reads it under the store lock.
+	state string
+
+	// outcome is the recorded decision for async poll.
+	outcome decision
+
+	// authTemplate is the token approval will issue.
+	authTemplate *logical.Auth
+
 	// secret is the per-request capability secret.
 	// It never leaves this process in raw form.
 	// Derived tokens go in callback and review URLs.
@@ -44,6 +59,12 @@ type pendingEntry struct {
 // A view token can not approve a request.
 func (e *pendingEntry) actionToken() string {
 	return deriveToken(e.secret, "action")
+}
+
+// pollToken derives the async poll capability token.
+// It differs from action and view tokens by HMAC label.
+func (e *pendingEntry) pollToken() string {
+	return deriveToken(e.secret, "poll")
 }
 
 // viewToken derives the read-only review capability token.
@@ -120,8 +141,8 @@ func (s *pendingStore) decideVerified(id, token string, approved bool) bool {
 func (s *pendingStore) decideVerifiedDecision(id, token string, dec decision) bool {
 	s.mu.Lock()
 	entry, ok := s.entries[id]
-	if ok && tokenMatches(entry.actionToken(), token) {
-		delete(s.entries, id)
+	if ok && !entry.decided && tokenMatches(entry.actionToken(), token) {
+		entry.decided = true
 	} else {
 		ok = false
 	}
@@ -153,8 +174,10 @@ func (s *pendingStore) lookupView(id, token string) *pendingEntry {
 func (s *pendingStore) decide(id string, approved bool) bool {
 	s.mu.Lock()
 	entry, ok := s.entries[id]
-	if ok {
-		delete(s.entries, id)
+	if ok && !entry.decided {
+		entry.decided = true
+	} else {
+		ok = false
 	}
 	s.mu.Unlock()
 	if !ok {
@@ -169,4 +192,41 @@ func (s *pendingStore) len() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.entries)
+}
+
+// setOutcome records a terminal async state.
+func (s *pendingStore) setOutcome(id, state string, dec decision) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entry, ok := s.entries[id]; ok {
+		entry.state = state
+		entry.outcome = dec
+	}
+}
+
+// collectPoll reads one async entry by poll token. A
+// terminal state collects one time and removes the entry.
+// It reports found and token validity separately.
+func (s *pendingStore) collectPoll(id, token string) (string, *logical.Auth, bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.entries[id]
+	if !ok {
+		return "", nil, false, false
+	}
+	if !tokenMatches(entry.pollToken(), token) {
+		return "", nil, true, false
+	}
+	state := entry.state
+	if state == "" {
+		state = "pending"
+	}
+	if state == "pending" {
+		return state, nil, true, true
+	}
+	delete(s.entries, id)
+	if state == "approved" && entry.authTemplate != nil {
+		return state, applyDecision(entry.authTemplate, entry.outcome), true, true
+	}
+	return state, nil, true, true
 }

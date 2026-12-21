@@ -61,6 +61,7 @@ func newBackend() *backend {
 				"login",
 				"callback",
 				"review/*",
+				"poll",
 			},
 			// Root paths need a root token or the sudo
 			// capability. Agent and scope administration
@@ -80,6 +81,7 @@ func newBackend() *backend {
 			pathLogin(b),
 			pathCallback(b),
 			pathReview(b),
+			pathPoll(b),
 		}, append(pathAgents(b), pathScopes(b)...)...),
 		// Invalidate is where a cached config-derived HTTP
 		// client gets dropped when config changes outside
