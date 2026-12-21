@@ -21,11 +21,30 @@ in
     };
 
     configFile = lib.mkOption {
-      type = lib.types.path;
-      default = "/etc/bao-approval-helper/config.json";
+      type = lib.types.nullOr lib.types.path;
+      default = null;
       description = ''
-        Root-owned helper config file. It names the
-        enrollment token file. It holds no secret.
+        Source for the priv helper config. The module
+        installs it at the fixed path
+        /etc/bao-approval-helper/config.json with mode
+        0400 and root ownership. The helper refuses any
+        other config path as root. The config names the
+        root-only enrollment token file. It holds no
+        secret value itself.
+      '';
+    };
+
+    agentConfigFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = ''
+        Source for the agent helper config. The module
+        installs it at /etc/bao-approval-helper/agent.json.
+        kubectl and ssh read it as the agent user. It
+        names a separate enrollment token file. That
+        token is agent-readable and must carry only the
+        kubectl and ssh scopes. Server-side roles enforce
+        the limits for that identity.
       '';
     };
 
@@ -42,7 +61,35 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = !cfg.doas.enable || cfg.configFile != null;
+        message = "bao-approval-helper: configFile is required when the doas priv gate is enabled";
+      }
+    ];
+
     environment.systemPackages = [ cfg.package ];
+
+    # Fixed paths only. The priv config is root-only.
+    # The agent config holds no secret and is readable.
+    environment.etc = lib.mkMerge [
+      (lib.mkIf (cfg.configFile != null) {
+        "bao-approval-helper/config.json" = {
+          source = cfg.configFile;
+          mode = "0400";
+          user = "root";
+          group = "root";
+        };
+      })
+      (lib.mkIf (cfg.agentConfigFile != null) {
+        "bao-approval-helper/agent.json" = {
+          source = cfg.agentConfigFile;
+          mode = "0444";
+          user = "root";
+          group = "root";
+        };
+      })
+    ];
 
     # No setuid wrapper. A setuid binary would let any
     # local user forge DOAS_USER and defeat the helper
