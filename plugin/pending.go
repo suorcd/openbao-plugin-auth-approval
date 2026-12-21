@@ -55,6 +55,13 @@ type pendingEntry struct {
 	// authTemplate is the token approval will issue.
 	authTemplate *logical.Auth
 
+	// enrolledName and enrolledTokenHash pin the agent
+	// record at login time. Issuance rechecks both. A
+	// disable, delete, or rotation while the request
+	// waits must stop the mint. Empty means no agent.
+	enrolledName      string
+	enrolledTokenHash string
+
 	// secret is the per-request capability secret.
 	// It never leaves this process in raw form.
 	// Derived tokens go in callback and review URLs.
@@ -264,26 +271,43 @@ func (s *pendingStore) setOutcome(id, state string, dec decision) {
 // collectPoll reads one async entry by poll token. A
 // terminal state collects one time and removes the entry.
 // It reports found and token validity separately.
-func (s *pendingStore) collectPoll(id, token string) (string, *logical.Auth, bool, bool) {
+// pollResult is one collected async outcome. The
+// enrolled fields let the caller recheck the agent
+// record before it mints the queued token.
+type pollResult struct {
+	state             string
+	auth              *logical.Auth
+	enrolledName      string
+	enrolledTokenHash string
+	found             bool
+	tokenOK           bool
+}
+
+func (s *pendingStore) collectPoll(id, token string) pollResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.entries[id]
 	if !ok {
-		return "", nil, false, false
+		return pollResult{}
 	}
 	if !tokenMatches(entry.pollToken(), token) {
-		return "", nil, true, false
+		return pollResult{found: true}
 	}
 	state := entry.state
 	if state == "" {
 		state = "pending"
 	}
+	result := pollResult{
+		state: state, found: true, tokenOK: true,
+		enrolledName:      entry.enrolledName,
+		enrolledTokenHash: entry.enrolledTokenHash,
+	}
 	if state == "pending" {
-		return state, nil, true, true
+		return result
 	}
 	delete(s.entries, id)
 	if state == "approved" && entry.authTemplate != nil {
-		return state, applyDecision(entry.authTemplate, entry.outcome), true, true
+		result.auth = applyDecision(entry.authTemplate, entry.outcome)
 	}
-	return state, nil, true, true
+	return result
 }
