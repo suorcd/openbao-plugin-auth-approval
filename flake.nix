@@ -16,7 +16,7 @@
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
-        vendorHash = "sha256-PQi7jkgvfQO2+ARgQG7iMYRARnkDAJBmG7wJtRCEwVo=";
+        vendorHash = "sha256-GW0ee2UgcbveClCTw5YqEmWCZHbEg7VCg/bpCOJuMXU=";
       in
       {
         packages = rec {
