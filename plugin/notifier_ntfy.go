@@ -126,6 +126,7 @@ type ntfyMessage struct {
 	Title    string       `json:"title"`
 	Message  string       `json:"message"`
 	Priority int          `json:"priority"`
+	Click    string       `json:"click,omitempty"`
 	Actions  []ntfyAction `json:"actions,omitempty"`
 }
 
@@ -152,7 +153,10 @@ func (n *ntfyNotifier) Send(ctx context.Context, req ApprovalRequest) error {
 		Message:  FormatPrompt(req),
 		Priority: n.priority,
 	}
-	if req.CallbackURL != "" {
+	if req.ReviewURL != "" {
+		msg.Click = req.ReviewURL
+	}
+	if req.CallbackURL != "" && !req.DisableDirectActions {
 		headers := map[string]string{"Content-Type": "application/json"}
 		msg.Actions = []ntfyAction{
 			{
@@ -166,6 +170,12 @@ func (n *ntfyNotifier) Send(ctx context.Context, req ApprovalRequest) error {
 				Body: string(denyBody), Clear: true,
 			},
 		}
+	}
+	if req.ReviewURL != "" {
+		msg.Actions = append(msg.Actions, ntfyAction{
+			Action: "view", Label: "Review", URL: req.ReviewURL,
+			Clear: false,
+		})
 	}
 	payload, err := json.Marshal(msg)
 	if err != nil {

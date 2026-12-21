@@ -47,6 +47,10 @@ func pathConfig(b *backend) *framework.Path {
 				Type:        framework.TypeBool,
 				Description: "Require enrolled agent identity on login. False keeps the self-asserted flow.",
 			},
+			"require_review": {
+				Type:        framework.TypeBool,
+				Description: "Disable direct notification actions. The approver must use the review page.",
+			},
 			"tls_server_name": {
 				Type:        framework.TypeString,
 				Description: "Optional TLS server name override for outbound notifier calls.",
@@ -91,6 +95,7 @@ func (b *backend) handleConfigRead(ctx context.Context, req *logical.Request, d 
 			"timeout_seconds":    cfg.TimeoutSeconds,
 			"max_pending":        cfg.MaxPending,
 			"require_enrollment": cfg.RequireEnrollment,
+			"require_review":     cfg.RequireReview,
 			"ca_cert":            cfg.CACert,
 			"tls_server_name":    cfg.TLSServerName,
 		},
@@ -135,6 +140,9 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 	}
 	if _, ok := d.Raw["require_enrollment"]; ok {
 		cfg.RequireEnrollment = d.Get("require_enrollment").(bool)
+	}
+	if _, ok := d.Raw["require_review"]; ok {
+		cfg.RequireReview = d.Get("require_review").(bool)
 	}
 	if v, ok := d.GetOk("ca_cert"); ok {
 		cfg.CACert = v.(string)
