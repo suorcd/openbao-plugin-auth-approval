@@ -71,6 +71,7 @@ type webhookPayload struct {
 	Prompt      string                 `json:"prompt"`
 	Verified    webhookVerified        `json:"verified"`
 	Caller      webhookCaller          `json:"caller"`
+	Claims      map[string]string      `json:"claims,omitempty"`
 	ApproveBody map[string]interface{} `json:"approve_body,omitempty"`
 	DenyBody    map[string]interface{} `json:"deny_body,omitempty"`
 }
@@ -110,6 +111,7 @@ func (w *webhookNotifier) Send(ctx context.Context, req ApprovalRequest) error {
 			TokenTTLSeconds: int64(req.Verified.TokenTTL / time.Second),
 			RemoteAddr:      req.Verified.RemoteAddr,
 		},
+		Claims: req.Claims,
 		Caller: webhookCaller{
 			AgentID: req.Caller.AgentID,
 			Reason:  req.Caller.Reason,

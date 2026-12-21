@@ -269,6 +269,9 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		if scope != nil {
 			metadata["scope"] = scope.Name
 		}
+		for key, value := range claims {
+			metadata["claim_"+key] = value
+		}
 		auth := &logical.Auth{
 			Policies:    grantedPolicies,
 			TTL:         tokenTTL,

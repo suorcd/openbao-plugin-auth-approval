@@ -290,6 +290,37 @@ That includes `auth/token/lookup-self`.
 A one-use token burns its use on a lookup-self check.
 Budget uses for each call the helper must make.
 
+## Structured claims
+
+A claim is a named value in a login request.
+Examples are a target host and a command digest.
+A digest is a hash of the exact command bytes.
+Send claims as a JSON map in the bao CLI.
+
+```shell
+bao write auth/approval/login \
+    agent_id=bot-1 \
+    agent_token="$AGENT_TOKEN" \
+    scope=deploy \
+    claims='{"target":"web01","command_sha256":"abc123"}' \
+    reason="deploy the new build"
+```
+
+Limits: at most 8 claims.
+Each key matches `^[a-z0-9_]{1,32}$`.
+Each value is at most 512 bytes.
+Values must not contain control characters.
+A bad claims map fails before any notification.
+The prompt and review page show each claim.
+The webhook body carries a `claims` object.
+Approval stamps claims into token metadata.
+Each key gets a `claim_` prefix, for example `claim_target`.
+A helper can read metadata with `auth/token/lookup-self`.
+It can check `claim_command_sha256` against its own digest.
+Lookup-self uses one token use.
+A one-use token burns its use on that check.
+Give such a helper at least two uses, or verify another way.
+
 ## Review page
 
 Each notification carries a review URL.

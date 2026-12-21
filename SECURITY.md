@@ -159,3 +159,12 @@ Reviewer overrides can only lower lifetime or uses.
 Exposure beyond the Nebula mesh needs operator opt-in.
 Listener public routes and mount allowed public paths
 are that explicit opt-in. Do not enable them by default.
+
+## Structured claims
+
+Claims are caller-supplied values.
+Validation bounds them, but it does not prove them.
+The human approves the exact claim values shown.
+Token metadata then binds the token to those values.
+A helper must still check the claim against its own input.
+A digest claim only helps if the helper recomputes it.
