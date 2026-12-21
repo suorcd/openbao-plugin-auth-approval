@@ -1,6 +1,10 @@
 package plugin
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
 	"sync"
 	"time"
 )
@@ -13,6 +17,38 @@ type pendingEntry struct {
 	agentID   string
 	createdAt time.Time
 	decision  chan bool
+
+	// secret is the per-request capability secret.
+	// It never leaves this process in raw form.
+	// Derived tokens go in callback and review URLs.
+	secret []byte
+}
+
+// actionToken derives the callback capability token.
+// View and action tokens differ by HMAC label.
+// A view token can not approve a request.
+func (e *pendingEntry) actionToken() string {
+	return deriveToken(e.secret, "action")
+}
+
+// viewToken derives the read-only review capability token.
+// The review page in #20 uses this token.
+func (e *pendingEntry) viewToken() string {
+	return deriveToken(e.secret, "view")
+}
+
+func deriveToken(secret []byte, label string) string {
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(label))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// tokenMatches compares a presented token in constant time.
+func tokenMatches(want, got string) bool {
+	if got == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(want), []byte(got)) == 1
 }
 
 // pendingStore holds pending requests in memory.
@@ -43,6 +79,41 @@ func (s *pendingStore) remove(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.entries, id)
+}
+
+// decideVerified consumes one entry after token verification.
+// A wrong or missing token leaves the entry alive.
+// The real approver can still act after a bad attempt.
+// It returns false for an unknown id or a bad token.
+// Both cases look the same to the caller.
+func (s *pendingStore) decideVerified(id, token string, approved bool) bool {
+	s.mu.Lock()
+	entry, ok := s.entries[id]
+	if ok && tokenMatches(entry.actionToken(), token) {
+		delete(s.entries, id)
+	} else {
+		ok = false
+	}
+	s.mu.Unlock()
+	if !ok {
+		return false
+	}
+	entry.decision <- approved
+	return true
+}
+
+// lookupView returns one entry for a valid view token.
+// It does not consume the entry.
+// The review page in #20 reads through this method.
+// It returns nil for an unknown id or a bad token.
+func (s *pendingStore) lookupView(id, token string) *pendingEntry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.entries[id]
+	if !ok || !tokenMatches(entry.viewToken(), token) {
+		return nil
+	}
+	return entry
 }
 
 // decide consumes one entry and sends the decision.
