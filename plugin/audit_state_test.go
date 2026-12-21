@@ -134,3 +134,18 @@ func TestCleanScopeTextLimitsAndCRLF(t *testing.T) {
 		t.Fatalf("CRLF desc = %q, %v", out, err)
 	}
 }
+
+func TestAdminDeleteLeadingHyphenRequestID(t *testing.T) {
+	// Request ids are base64url. One in sixty-four starts
+	// with a hyphen. The pending path must accept it.
+	b, s := testBackend(t)
+	b.pending.entries["-abc123"] = terminalEntry("-abc123", "denied")
+	resp := handle(t, b, s, logical.DeleteOperation,
+		"pending/-abc123", nil)
+	if resp != nil && resp.IsError() {
+		t.Fatalf("delete hyphen id = %#v", resp)
+	}
+	if b.pending.len() != 0 {
+		t.Fatal("hyphen id entry not removed")
+	}
+}

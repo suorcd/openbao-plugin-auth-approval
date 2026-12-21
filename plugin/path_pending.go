@@ -31,7 +31,10 @@ func pathPending(b *backend) []*framework.Path {
 			HelpDescription: "Root token or sudo capability only. Shows agent id, age, and notifier type. Never shows capability tokens.",
 		},
 		{
-			Pattern: "pending/" + framework.GenericNameRegex("id"),
+			// Request ids are base64url and may start with a
+			// hyphen. GenericNameRegex refuses that. This
+			// pattern accepts the full id alphabet.
+			Pattern: "pending/(?P<id>[\\w-]+)",
 			Fields: map[string]*framework.FieldSchema{
 				"id": {
 					Type:        framework.TypeString,
