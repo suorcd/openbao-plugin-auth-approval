@@ -61,15 +61,22 @@ func newBackend() *backend {
 				"login",
 				"callback",
 			},
+			// Root paths need a root token or the sudo
+			// capability. Agent and scope administration
+			// is never unauthenticated.
+			Root: []string{
+				"agents*",
+			},
 			SealWrapStorage: []string{
 				configStoragePath,
+				agentsStoragePrefix,
 			},
 		},
-		Paths: []*framework.Path{
+		Paths: append([]*framework.Path{
 			pathConfig(b),
 			pathLogin(b),
 			pathCallback(b),
-		},
+		}, pathAgents(b)...),
 		// Invalidate is where a cached config-derived HTTP
 		// client gets dropped when config changes outside
 		// this process (#14).
@@ -140,6 +147,11 @@ type mountConfig struct {
 	// MaxPending caps pending approval requests.
 	// Zero means the default cap.
 	MaxPending int64 `json:"max_pending"`
+
+	// RequireEnrollment makes enrolled identity mandatory.
+	// False keeps the self-asserted flow working.
+	// A presented agent_token is always checked.
+	RequireEnrollment bool `json:"require_enrollment"`
 }
 
 func (c *mountConfig) effectiveNotifierType() string {

@@ -38,26 +38,26 @@ Apply these rules to user documentation.
 Follow the roadmap in issue #23.
 Do the issues in the roadmap order.
 Do not start a later issue before its dependencies.
-Version 0.1.0 has no enrolled agent identity.
-Version 0.2.0 adds enrolled identity, scopes, and the review page.
+Enrollment is opt-in in the alpha release.
+Post-alpha work adds scopes and the review page.
 Keep each pull request small.
 Put one issue in each pull request.
 State any exception in the pull request body.
 
-## Trust boundary for version 0.1.0
+## Trust boundary for the alpha release
 
 OpenBao runs only on the Nebula mesh.
 Never put OpenBao on the open web.
 The login path has no authentication.
 Any host on the mesh can send a login request.
-The `agent_id` value is self-asserted in version 0.1.0.
+The `agent_id` value is self-asserted without enrollment.
 Self-asserted means the caller chooses the value.
 Do not trust `agent_id` as proof of identity.
 Do not trust the `reason` text.
 Show caller text as unverified in each prompt.
 Show server-verified facts separately from caller text.
 All approved logins on one mount get the mount policies.
-Use two mounts for two policy tiers in version 0.1.0.
+Use two mounts for two policy tiers without enrollment.
 
 ## Code rules
 
