@@ -151,16 +151,11 @@ func NewNotifier(notifierType string, deps NotifierDeps) (Notifier, error) {
 }
 
 // validateNotifierConfig runs the factory for a config write.
-// An explicitly named unknown type is rejected. The default
-// type is allowed to be unregistered until its provider lands
-// (#3), so a mount can be configured before then; login fails
-// clearly in that state instead.
+// An unknown type is rejected with the registry error.
+// The default type resolves to ntfy and validates the same way.
 func validateNotifierConfig(notifierType string, cfg map[string]interface{}) error {
 	_, factory, err := lookupFactory(notifierType)
 	if err != nil {
-		if notifierType == "" {
-			return nil
-		}
 		return err
 	}
 	if cfg == nil {

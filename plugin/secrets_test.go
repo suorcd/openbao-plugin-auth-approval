@@ -37,7 +37,8 @@ func TestSecretNeverInReadResponse(t *testing.T) {
 	b, s := testBackend(t)
 	writeConfig(t, b, s, map[string]interface{}{
 		"notifier_config": map[string]interface{}{
-			"url":         "https://ntfy.example",
+			"ntfy_url":    "https://ntfy.example",
+			"ntfy_topic":  "approvals",
 			"ntfy_token":  "tk_super_secret",
 			"api_secret":  "also_secret",
 			"db_password": "hunter2",
@@ -60,21 +61,21 @@ func TestSecretNeverInReadResponse(t *testing.T) {
 			t.Fatalf("%s = %#v, want true", key, nc[key])
 		}
 	}
-	if nc["url"] != "https://ntfy.example" {
-		t.Fatalf("url = %#v, want stored value", nc["url"])
+	if nc["ntfy_url"] != "https://ntfy.example" {
+		t.Fatalf("ntfy_url = %#v, want stored value", nc["ntfy_url"])
 	}
 }
 
 func TestPartialUpdatePreservesSecret(t *testing.T) {
 	b, s := testBackend(t)
 	writeConfig(t, b, s, map[string]interface{}{
-		"notifier_config": map[string]interface{}{"ntfy_token": "tk_keep_me"},
+		"notifier_config": map[string]interface{}{"ntfy_url": "https://ntfy.example", "ntfy_topic": "approvals", "ntfy_token": "tk_keep_me"},
 	})
 	// Change an unrelated field; the secret must survive.
 	writeConfig(t, b, s, map[string]interface{}{"token_ttl": 900})
 	// Merge a non-secret key; the secret must still survive.
 	writeConfig(t, b, s, map[string]interface{}{
-		"notifier_config": map[string]interface{}{"url": "https://ntfy.example"},
+		"notifier_config": map[string]interface{}{"ntfy_priority": 5},
 	})
 	cfg, err := b.loadConfig(context.Background(), s)
 	if err != nil {
@@ -88,7 +89,7 @@ func TestPartialUpdatePreservesSecret(t *testing.T) {
 func TestClearFlagRemovesSecret(t *testing.T) {
 	b, s := testBackend(t)
 	writeConfig(t, b, s, map[string]interface{}{
-		"notifier_config": map[string]interface{}{"ntfy_token": "tk_remove_me"},
+		"notifier_config": map[string]interface{}{"ntfy_url": "https://ntfy.example", "ntfy_topic": "approvals", "ntfy_token": "tk_remove_me"},
 	})
 	writeConfig(t, b, s, map[string]interface{}{
 		"notifier_config": map[string]interface{}{"clear_ntfy_token": true},
