@@ -173,8 +173,11 @@ func ttlOptions(effective time.Duration) []ttlOption {
 // handleReview renders one pending request. It never
 // mutates state, so a link previewer can not approve.
 func (b *backend) handleReview(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
-	entry := b.pending.lookupView(
+	entry, decided := b.pending.lookupViewState(
 		d.Get("id").(string), d.Get("view_token").(string))
+	if decided {
+		return confirmationPage(410, "Expired"), nil
+	}
 	if entry == nil {
 		return confirmationPage(404, "Expired"), nil
 	}
