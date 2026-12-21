@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 )
 
@@ -142,8 +143,13 @@ func TestRootOwnedCheckFollowsSymlink(t *testing.T) {
 	if err := os.Symlink("/etc/passwd", link); err != nil {
 		t.Skipf("symlink not available: %v", err)
 	}
-	if _, err := os.Stat("/etc/passwd"); err != nil {
+	info, err := os.Stat("/etc/passwd")
+	if err != nil {
 		t.Skipf("no /etc/passwd: %v", err)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != 0 || info.Mode().Perm()&0o022 != 0 {
+		t.Skip("/etc/passwd is not a root-owned safe file here")
 	}
 	if err := checkRootOwned(link); err != nil {
 		t.Fatalf("symlink to root-owned 0644 file refused: %v", err)
