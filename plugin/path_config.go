@@ -91,8 +91,10 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 	if v, ok := d.GetOk("token_ttl"); ok {
 		cfg.TokenTTLSeconds = int64(v.(int))
 	}
+	notifierTouched := false
 	if v, ok := d.GetOk("notifier_type"); ok {
 		cfg.NotifierType = v.(string)
+		notifierTouched = true
 	}
 	if v, ok := d.GetOk("notifier_config"); ok {
 		// Merge, do not replace. An omitted secret keeps its
@@ -100,6 +102,7 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 		cfg.NotifierConfig = mergeNotifierConfig(
 			declaredSecretKeys(cfg.effectiveNotifierType()),
 			cfg.NotifierConfig, v.(map[string]interface{}))
+		notifierTouched = true
 	}
 	if v, ok := d.GetOk("ca_cert"); ok {
 		cfg.CACert = v.(string)
@@ -115,8 +118,13 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 	// Run the provider factory before storing, so a bad
 	// provider configuration is rejected at write time. The
 	// handlers name no provider; the registry resolves it.
-	if err := validateNotifierConfig(cfg.NotifierType, cfg.NotifierConfig); err != nil {
-		return logical.ErrorResponse(err.Error()), nil
+	// Validate only a write that touches notifier settings.
+	// A policy-only write must not fail on an incomplete
+	// notifier config that this write did not change.
+	if notifierTouched {
+		if err := validateNotifierConfig(cfg.NotifierType, cfg.NotifierConfig); err != nil {
+			return logical.ErrorResponse(err.Error()), nil
+		}
 	}
 	if err := b.storeConfig(ctx, req.Storage, cfg); err != nil {
 		return nil, err
