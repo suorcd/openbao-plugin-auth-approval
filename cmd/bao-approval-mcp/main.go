@@ -46,6 +46,7 @@ type config struct {
 	TLSKey     string        `json:"tls_key_file"`
 	ClientCA   string        `json:"client_ca_file"`
 	Agents     []agentConfig `json:"agents"`
+	Minions    minionConfig  `json:"minions"`
 }
 
 // agentConfig binds one MCP credential to one enrolled
@@ -143,8 +144,9 @@ type server struct {
 	audit   io.Writer
 	auditMu sync.Mutex
 	mu      sync.Mutex
-	handles map[string]*handleEntry
-	now     func() time.Time
+	handles  map[string]*handleEntry
+	now      func() time.Time
+	executor executor
 }
 
 func newServer(cfg *config, audit io.Writer) (*server, error) {
@@ -186,6 +188,7 @@ func newServer(cfg *config, audit io.Writer) (*server, error) {
 		http:    &http.Client{Transport: transport, Timeout: 30 * time.Second},
 		handles: map[string]*handleEntry{}, now: time.Now,
 	}
+	s.executor = &inProcessExecutor{srv: s}
 	for _, ac := range cfg.Agents {
 		if ac.Name == "" || ac.EnrollmentTokenFile == "" {
 			return nil, errors.New("each agent needs name and enrollment_token_file")
@@ -471,13 +474,13 @@ func (s *server) toolReadSecret(a *agent, args map[string]interface{}) (map[stri
 	if status != "approved" || token == "" {
 		return nil, errors.New("handle is not approved")
 	}
-	resp, err := s.baoDo(http.MethodGet, path, token, nil)
+	data, err := s.executor.ReadSecret(token, path)
 	if err != nil {
 		s.auditLog("read_secret", a, e.scope, handle, "error")
 		return nil, errors.New("read secret failed")
 	}
 	s.auditLog("read_secret", a, e.scope, handle, "ok")
-	return map[string]interface{}{"data": resp["data"]}, nil
+	return map[string]interface{}{"data": data}, nil
 }
 
 func toolDefs() []map[string]interface{} {

@@ -27,6 +27,7 @@
             paths = [
               openbao-plugin-auth-approval
               bao-approval-helper
+              bao-approval-mcp
             ];
           };
 
@@ -44,6 +45,35 @@
               homepage = "https://github.com/suorcd/openbao-plugin-auth-approval";
               license = licenses.mit;
               maintainers = [ ];
+            };
+          };
+
+          bao-approval-mcp = pkgs.buildGo127Module {
+            pname = "bao-approval-mcp";
+            version = "0.0.1-alpha.0";
+            src = ./.;
+            subPackages = [ "cmd/bao-approval-mcp" ];
+            inherit vendorHash;
+            doCheck = false;
+            meta = with pkgs.lib; {
+              description = "MCP proxy for human-approved OpenBao tokens";
+              homepage = "https://github.com/suorcd/openbao-plugin-auth-approval";
+              license = licenses.mit;
+              maintainers = [ ];
+            };
+          };
+
+          # OCI image for k3s. Build with:
+          # nix build .#bao-approval-mcp-image
+          # Load with: docker load < result
+          bao-approval-mcp-image = pkgs.dockerTools.buildLayeredImage {
+            name = "bao-approval-mcp";
+            tag = "0.0.1-alpha.0";
+            contents = [ bao-approval-mcp pkgs.cacert ];
+            config = {
+              Entrypoint = [ "/bin/bao-approval-mcp" ];
+              ExposedPorts = { "8471/tcp" = { }; };
+              User = "65534:65534";
             };
           };
 
@@ -137,7 +167,7 @@
                 # Darwin must still build clean.
                 for os in linux darwin; do
                   for arch in amd64 arm64; do
-                    for cmd in openbao-plugin-auth-approval bao-approval-helper; do
+                    for cmd in openbao-plugin-auth-approval bao-approval-helper bao-approval-mcp; do
                       echo "cross-build $os/$arch $cmd"
                       CGO_ENABLED=0 GOOS=$os GOARCH=$arch \
                         go build -buildvcs=false -o /dev/null ./cmd/$cmd
