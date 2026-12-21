@@ -47,8 +47,11 @@ type config struct {
 	PrivScope      string   `json:"priv_scope"`
 	KubectlScope   string   `json:"kubectl_scope"`
 	KubernetesRole string   `json:"kubernetes_role"`
-	SSHScope       string   `json:"ssh_scope"`
-	SSHRole        string   `json:"ssh_role"`
+	// KubernetesNamespace names the namespace for the
+	// kubernetes creds request. Some roles need it.
+	KubernetesNamespace string `json:"kubernetes_namespace"`
+	SSHScope            string `json:"ssh_scope"`
+	SSHRole             string `json:"ssh_role"`
 }
 
 // userAllowed checks the invoking user allowlist.
@@ -278,12 +281,24 @@ func (c *client) lookupMeta(token string) (map[string]string, error) {
 // kubectlCredential approves, spends the token at the
 // kubernetes secrets engine, and renders ExecCredential
 // JSON. Denial returns no JSON and an error.
-func (c *client) kubectlCredential(scope, role string) ([]byte, error) {
-	token, err := c.login(scope, nil, "kubectl credential for role "+role)
+func (c *client) kubectlCredential(scope, role, namespace string) ([]byte, error) {
+	// Role and namespace are claims. The approver sees
+	// verified values, not only reason text.
+	claims := map[string]string{"role": role}
+	if namespace != "" {
+		claims["k8s_namespace"] = namespace
+	}
+	token, err := c.login(scope, claims, "kubectl credential for role "+role)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.do(http.MethodGet, "kubernetes/creds/"+role, token, nil)
+	// The kubernetes creds path takes POST only.
+	// A GET fails and burns the approved token use.
+	body := map[string]interface{}{}
+	if namespace != "" {
+		body["kubernetes_namespace"] = namespace
+	}
+	resp, err := c.do(http.MethodPost, "kubernetes/creds/"+role, token, body)
 	if err != nil {
 		return nil, err
 	}
@@ -386,6 +401,7 @@ func splitSubcommand(args []string) ([]string, []string) {
 		"-scope": true, "--scope": true,
 		"-role": true, "--role": true,
 		"-principal": true, "--principal": true,
+		"-namespace": true, "--namespace": true,
 	}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -574,6 +590,7 @@ func run(args []string, euid int) error {
 	scope := fs.String("scope", "", "scope override")
 	role := fs.String("role", "", "role override")
 	principal := fs.String("principal", "", "ssh principal")
+	namespace := fs.String("namespace", "", "kubernetes namespace")
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr,
 			"usage: bao-approval-helper [-config path] kubectl|priv -- cmd...|ssh -principal user host [cmd...]")
@@ -613,7 +630,7 @@ func run(args []string, euid int) error {
 	if euid == 0 && sub != "priv" {
 		return errors.New("only priv may run as root")
 	}
-	if euid == 0 && (*scope != "" || *role != "" || *principal != "") {
+	if euid == 0 && (*scope != "" || *role != "" || *principal != "" || *namespace != "") {
 		return errors.New("priv scope comes from the fixed config: override flags are refused as root")
 	}
 	// Resolve the config path before any file read. Root
@@ -651,7 +668,11 @@ func run(args []string, euid int) error {
 		if s == "" || r == "" {
 			return errors.New("kubectl needs a scope and a role")
 		}
-		out, err := c.kubectlCredential(s, r)
+		ns := *namespace
+		if ns == "" {
+			ns = cfg.KubernetesNamespace
+		}
+		out, err := c.kubectlCredential(s, r, ns)
 		if err != nil {
 			return err
 		}

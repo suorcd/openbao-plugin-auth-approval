@@ -68,6 +68,11 @@ func fakeBao(t *testing.T, approve bool, meta map[string]string) *httptest.Serve
 		_, _ = w.Write([]byte(`{"auth":{"client_token":"s.approved","lease_duration":300}}`))
 	})
 	mux.HandleFunc("/v1/kubernetes/creds/deploy", func(w http.ResponseWriter, r *http.Request) {
+		// The real endpoint takes POST only.
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
 		if r.Header.Get("X-Vault-Token") != "s.approved" {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -103,7 +108,7 @@ func TestKubectlCredentialAfterApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := c.kubectlCredential("k8s-deploy", "deploy")
+	out, err := c.kubectlCredential("k8s-deploy", "deploy", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +138,7 @@ func TestKubectlCredentialFailsClosedOnDenial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := c.kubectlCredential("k8s-deploy", "deploy")
+	out, err := c.kubectlCredential("k8s-deploy", "deploy", "")
 	if err == nil || len(out) != 0 {
 		t.Fatalf("denial gave out=%s err=%v, want fail closed", out, err)
 	}

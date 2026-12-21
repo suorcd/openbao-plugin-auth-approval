@@ -57,7 +57,12 @@ in
 
     agentUser = lib.mkOption {
       type = lib.types.str;
-      description = "User that may invoke the privilege helper through doas.";
+      default = "";
+      description = ''
+        User that may invoke the privilege helper
+        through doas. Required only when the doas
+        gate is on. kubectl and ssh need no user.
+      '';
     };
 
     doas = {
@@ -74,7 +79,7 @@ in
         message = "bao-approval-helper: configFile is required when the doas priv gate is enabled";
       }
       {
-        assertion = cfg.agentUser != "";
+        assertion = !cfg.doas.enable || cfg.agentUser != "";
         message = "bao-approval-helper: agentUser must not be empty";
       }
     ];
@@ -120,14 +125,19 @@ in
     # invoking user against its own allowlist too.
     security.doas = lib.mkIf cfg.doas.enable {
       enable = true;
-      extraRules = [
-        {
-          users = [ cfg.agentUser ];
-          runAs = "root";
-          cmd = "${cfg.package}/bin/bao-approval-helper";
-          noPass = true;
-          keepEnv = false;
-        }
+      # doas matches the command path literally.
+      # It does no realpath step. The documented
+      # command resolves to the system profile path.
+      # The store path also works. Permit both paths.
+      extraRules = map (cmd: {
+        users = [ cfg.agentUser ];
+        runAs = "root";
+        inherit cmd;
+        noPass = true;
+        keepEnv = false;
+      }) [
+        "/run/current-system/sw/bin/bao-approval-helper"
+        "${cfg.package}/bin/bao-approval-helper"
       ];
     };
   };
