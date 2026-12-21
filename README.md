@@ -57,6 +57,12 @@ One example is `openbao-plugin-auth-approval_Linux_x86_64.tar.gz`.
 
 ## Register and enable
 
+Extract the release tarball first.
+The register hash covers the extracted binary.
+It does not cover the tarball archive.
+Release `checksums.txt` hashes each archive.
+Do not copy a hash from that file.
+Compute the hash on the extracted binary.
 Put the binary in the OpenBao plugin directory.
 Do this on every OpenBao node.
 Register the plugin with its version:
@@ -106,6 +112,21 @@ bao write auth/approval/config @approval-config.json
 The ntfy topic needs authentication.
 The token user needs publish access only.
 The approver reads with a separate credential.
+
+The approver phone needs mesh access too.
+Keep Nebula connected on the phone.
+Approve and deny buttons post to OpenBao.
+That post goes to `callback_base_url` directly.
+The phone must trust that host TLS certificate.
+Install the mesh CA in the phone trust store.
+Plugin `ca_cert` governs OpenBao to ntfy only.
+It does not help the phone reach OpenBao.
+On iOS, background action posts are unreliable.
+Prefer the view action and the review page there.
+Set `require_review=true` for iOS approvers.
+Android action buttons post in the background.
+A silent failure there means mesh or CA trouble.
+Check both before you blame the plugin.
 
 One webhook example:
 

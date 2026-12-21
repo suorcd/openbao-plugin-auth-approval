@@ -131,6 +131,32 @@ func TestRootOwnedCheckRefusesUserFile(t *testing.T) {
 	}
 }
 
+// NixOS installs /etc files through symlinks.
+// checkRootOwned uses os.Stat, not os.Lstat.
+// It judges the target file, not the symlink.
+// A symlink to a root-owned safe file passes.
+// A symlink to a root-owned writable path fails.
+func TestRootOwnedCheckFollowsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "config.json")
+	if err := os.Symlink("/etc/passwd", link); err != nil {
+		t.Skipf("symlink not available: %v", err)
+	}
+	if _, err := os.Stat("/etc/passwd"); err != nil {
+		t.Skipf("no /etc/passwd: %v", err)
+	}
+	if err := checkRootOwned(link); err != nil {
+		t.Fatalf("symlink to root-owned 0644 file refused: %v", err)
+	}
+	writable := filepath.Join(dir, "writable")
+	if err := os.Symlink("/tmp", writable); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkRootOwned(writable); err == nil {
+		t.Fatal("symlink to world-writable /tmp accepted")
+	}
+}
+
 func TestExeHashRecheckRefusesSwap(t *testing.T) {
 	dir := t.TempDir()
 	// A loose umask can make the temp dir group

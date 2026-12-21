@@ -30,7 +30,11 @@ in
         0400 and root ownership. The helper refuses any
         other config path as root. The config names the
         root-only enrollment token file. It holds no
-        secret value itself.
+        secret value itself. Warning: the source sits
+        world-readable in the Nix store. Mode 0400 on
+        the /etc copy does not hide the source. Put
+        the token in /run/secrets with sops-nix or
+        agenix. Name that path in the config only.
       '';
     };
 
@@ -44,7 +48,10 @@ in
         names a separate enrollment token file. That
         token is agent-readable and must carry only the
         kubectl and ssh scopes. Server-side roles enforce
-        the limits for that identity.
+        the limits for that identity. Warning: the
+        source sits world-readable in the Nix store.
+        It must hold no secret value. Put the token
+        in /run/secrets with sops-nix or agenix.
       '';
     };
 
@@ -66,7 +73,21 @@ in
         assertion = !cfg.doas.enable || cfg.configFile != null;
         message = "bao-approval-helper: configFile is required when the doas priv gate is enabled";
       }
+      {
+        assertion = cfg.agentUser != "";
+        message = "bao-approval-helper: agentUser must not be empty";
+      }
     ];
+
+    # The store is world-readable. A config source
+    # there stays readable after the /etc copy.
+    # Config files name token paths. They hold no
+    # secret value. Tokens belong in /run/secrets.
+    warnings =
+      lib.optional (cfg.configFile != null)
+        "bao-approval-helper: configFile source is world-readable in the Nix store; keep secrets out of it and deploy the priv token to /run/secrets with sops-nix or agenix"
+      ++ lib.optional (cfg.agentConfigFile != null)
+        "bao-approval-helper: agentConfigFile source is world-readable in the Nix store; keep secrets out of it and deploy the agent token to /run/secrets with sops-nix or agenix";
 
     environment.systemPackages = [ cfg.package ];
 

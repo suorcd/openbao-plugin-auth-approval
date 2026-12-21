@@ -61,6 +61,25 @@ Do not rely on client-side secrecy for that identity.
 Each config file is JSON.
 It names its enrollment token file.
 It holds no secret value.
+Never put a secret value in a config file.
+The Nix store is world-readable.
+A config source in the store stays readable there.
+Mode 0400 on the `/etc` copy does not hide it.
+The same rule applies to the agent config source.
+Only names and paths belong in either config.
+Deploy token files with a secrets tool.
+Use sops-nix or agenix for each token file.
+Put each token under `/run/secrets` at run time.
+Point `agent_token_file` at that run-time path.
+Never build a token file with `builtins.toJSON`.
+Never commit a token file to a Nix expression.
+
+NixOS installs `/etc` files through symlinks.
+The helper follows each symlink with `os.Stat`.
+It judges the target file, not the symlink.
+A symlink to a root-owned safe file passes.
+A symlink to a writable target is a refusal.
+The parent directory gets the same check.
 
 ```json
 {
@@ -106,6 +125,8 @@ It installs the agent config at its fixed path.
 Deploy each token file with your secrets tool.
 Keep the priv token root-only.
 Keep the agent token readable by the agent user only.
+The module warns about store-readable config sources.
+Heed that warning before you add any field.
 
 ## kubectl
 
@@ -125,6 +146,13 @@ users:
 Each kubectl call asks for approval.
 Denial returns no credential and an error.
 Nothing static sits on disk.
+Standard output carries ExecCredential JSON only.
+Errors and progress text go to standard error.
+Never wrap the helper in a noisy shell script.
+A stray line on standard output breaks kubectl.
+`interactiveMode: Never` closes standard input.
+Approval still works through the notification.
+Give kubectl a timeout past the approval wait.
 Set the scope `token_num_uses` to 1.
 The one use spends at `kubernetes/creds/<role>`.
 
@@ -150,6 +178,27 @@ Lookup-self burns one token use by design.
 Set the scope `token_num_uses` to 1 for that burn.
 A digest mismatch refuses. Nothing executes.
 The command runs with a scrubbed environment.
+doas keeps no caller environment for the helper.
+The helper sets a fixed `PATH` for the command.
+That path is `/run/current-system/sw/bin:/usr/bin:/bin`.
+It sets `HOME`, `USER`, and `LOGNAME` to root values.
+Only `TERM` passes through from the caller.
+`KUBECONFIG` and `SSH_AUTH_SOCK` do not pass.
+Pass an absolute command path to be safe.
+A bare name resolves through the scrubbed path.
+Your shell path does not apply under doas.
+
+Many NixOS commands are wrapper scripts.
+A wrapper starts with `#!` and runs a real binary.
+The helper refuses every non-ELF command.
+That refusal is deliberate. Scripts can change.
+Call the real ELF binary behind the wrapper.
+Find it with `readlink -f` on the wrapper target.
+Read the wrapper to learn its fixed arguments.
+Pass those arguments to the real binary yourself.
+Prefer packages built with `makeBinaryWrapper`.
+Never approve a shell to reach a wrapper.
+A shell approval approves every later command.
 
 ## Ephemeral SSH
 
@@ -161,7 +210,14 @@ The helper makes one ed25519 keypair in tmpfs.
 It validates the principal and the target first.
 Approval claims carry the principal and target host.
 The helper signs the key through the SSH engine.
+The private key file has mode 0600.
+The certificate file also has mode 0600.
+Both files live in a private tmpfs directory.
 It connects, then wipes all key material.
+Put ssh flags before the target host.
+Text after the target is a remote command.
+Example: `ssh -principal agent web01 uptime`.
+That text runs `uptime` on the remote host.
 Set the scope `token_num_uses` to 1.
 The one use spends at `ssh/sign/<role>`.
 
