@@ -84,6 +84,11 @@ func newRequestSecret() ([]byte, error) {
 // The base is the public base URL of the OpenBao server.
 // The result adds "/v1/", the mount point, and "callback".
 func callbackURL(cfg *mountConfig, mountPoint string) (string, error) {
+	return mountURL(cfg, mountPoint, "callback")
+}
+
+// mountURL builds one mount endpoint URL from the base URL.
+func mountURL(cfg *mountConfig, mountPoint, suffix string) (string, error) {
 	base := strings.TrimRight(strings.TrimSpace(cfg.CallbackBaseURL), "/")
 	if base == "" {
 		return "", errors.New("callback_base_url is not configured: write auth/approval/config first")
@@ -91,7 +96,7 @@ func callbackURL(cfg *mountConfig, mountPoint string) (string, error) {
 	if mountPoint == "" {
 		mountPoint = "auth/approval/"
 	}
-	return base + "/v1/" + strings.Trim(mountPoint, "/") + "/callback", nil
+	return base + "/v1/" + strings.Trim(mountPoint, "/") + "/" + suffix, nil
 }
 
 func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
@@ -208,6 +213,12 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	approvalReq.Verified.GrantedPolicies = grantedPolicies
 	approvalReq.Verified.TokenTTL = tokenTTL
 	approvalReq.Claims = claims
+	reviewBase, err := mountURL(cfg, req.MountPoint, "review/"+requestID)
+	if err != nil {
+		return logical.ErrorResponse(err.Error()), nil
+	}
+	approvalReq.ReviewURL = reviewBase + "?view_token=" + entry.viewToken()
+	approvalReq.DisableDirectActions = cfg.RequireReview
 	entry.request = approvalReq
 	entry.expiresAt = entry.createdAt.Add(cfg.approvalTimeout())
 	// Pace the caller before any cost. A refused login
@@ -302,6 +313,18 @@ func pathCallback(b *backend) *framework.Path {
 				Type:        framework.TypeString,
 				Description: "Per-request capability token from the notification.",
 			},
+			"via": {
+				Type:        framework.TypeString,
+				Description: "Set to review by the review page form. The reply is then an HTML confirmation page.",
+			},
+			"ttl_seconds": {
+				Type:        framework.TypeDurationSecond,
+				Description: "Reviewer lifetime override in seconds. It can only lower the resolved lifetime.",
+			},
+			"force_single_use": {
+				Type:        framework.TypeBool,
+				Description: "Reviewer flag to force a one-use token.",
+			},
 		},
 		Operations: map[logical.Operation]framework.OperationHandler{
 			logical.UpdateOperation: &framework.PathOperation{
@@ -328,11 +351,26 @@ func (b *backend) handleCallback(ctx context.Context, req *logical.Request, d *f
 		return logical.ErrorResponse(
 			"action must be approve or deny"), nil
 	}
+	viaReview := d.Get("via").(string) == "review"
+	dec := decision{
+		approved:       approved,
+		ttlOverride:    time.Duration(d.Get("ttl_seconds").(int)) * time.Second,
+		forceSingleUse: d.Get("force_single_use").(bool),
+	}
 	// A bad token and an unknown id return the same error.
 	// A bad token leaves the entry alive for the approver.
-	if !b.pending.decideVerified(requestID,
-		d.Get("action_token").(string), approved) {
+	if !b.pending.decideVerifiedDecision(requestID,
+		d.Get("action_token").(string), dec) {
+		if viaReview {
+			return confirmationPage(410, "Expired"), nil
+		}
 		return logical.ErrorResponse("request not found"), nil
+	}
+	if viaReview {
+		if approved {
+			return confirmationPage(200, "Approved"), nil
+		}
+		return confirmationPage(200, "Denied"), nil
 	}
 	return &logical.Response{
 		Data: map[string]interface{}{"status": "recorded"},

@@ -67,11 +67,12 @@ func newWebhookNotifier(deps NotifierDeps) (Notifier, error) {
 type webhookPayload struct {
 	RequestID   string                 `json:"request_id"`
 	CallbackURL string                 `json:"callback_url"`
+	ReviewURL   string                 `json:"review_url,omitempty"`
 	Prompt      string                 `json:"prompt"`
 	Verified    webhookVerified        `json:"verified"`
 	Caller      webhookCaller          `json:"caller"`
-	ApproveBody map[string]interface{} `json:"approve_body"`
-	DenyBody    map[string]interface{} `json:"deny_body"`
+	ApproveBody map[string]interface{} `json:"approve_body,omitempty"`
+	DenyBody    map[string]interface{} `json:"deny_body,omitempty"`
 }
 
 type webhookVerified struct {
@@ -94,9 +95,14 @@ func (w *webhookNotifier) Send(ctx context.Context, req ApprovalRequest) error {
 	if policies == nil {
 		policies = []string{}
 	}
+	approveBody, denyBody := req.ApproveBody, req.DenyBody
+	if req.DisableDirectActions {
+		approveBody, denyBody = nil, nil
+	}
 	payload, err := json.Marshal(webhookPayload{
 		RequestID:   req.RequestID,
 		CallbackURL: req.CallbackURL,
+		ReviewURL:   req.ReviewURL,
 		Prompt:      FormatPrompt(req),
 		Verified: webhookVerified{
 			MountPoint:      req.Verified.MountPoint,
@@ -108,8 +114,8 @@ func (w *webhookNotifier) Send(ctx context.Context, req ApprovalRequest) error {
 			AgentID: req.Caller.AgentID,
 			Reason:  req.Caller.Reason,
 		},
-		ApproveBody: req.ApproveBody,
-		DenyBody:    req.DenyBody,
+		ApproveBody: approveBody,
+		DenyBody:    denyBody,
 	})
 	if err != nil {
 		return fmt.Errorf("encoding webhook payload: %w", err)

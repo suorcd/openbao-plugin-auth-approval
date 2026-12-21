@@ -20,8 +20,16 @@ const DefaultNotifierType = "ntfy"
 type ApprovalRequest struct {
 	RequestID   string
 	CallbackURL string
-	Verified    VerifiedScope
-	Caller      CallerAssertion
+
+	// ReviewURL opens the HTML review page. It holds the
+	// read-only view token. Treat it as a secret.
+	ReviewURL string
+
+	// DisableDirectActions removes approve and deny
+	// actions from the notification. RequireReview sets it.
+	DisableDirectActions bool
+	Verified             VerifiedScope
+	Caller               CallerAssertion
 
 	// ApproveBody and DenyBody are the exact callback payloads
 	// for each decision, capability token included (#5). A

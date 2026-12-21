@@ -60,6 +60,7 @@ func newBackend() *backend {
 			Unauthenticated: []string{
 				"login",
 				"callback",
+				"review/*",
 			},
 			// Root paths need a root token or the sudo
 			// capability. Agent and scope administration
@@ -78,6 +79,7 @@ func newBackend() *backend {
 			pathConfig(b),
 			pathLogin(b),
 			pathCallback(b),
+			pathReview(b),
 		}, append(pathAgents(b), pathScopes(b)...)...),
 		// Invalidate is where a cached config-derived HTTP
 		// client gets dropped when config changes outside
@@ -154,6 +156,11 @@ type mountConfig struct {
 	// False keeps the self-asserted flow working.
 	// A presented agent_token is always checked.
 	RequireEnrollment bool `json:"require_enrollment"`
+
+	// RequireReview disables direct approve and deny
+	// actions in notifications. The approver must open
+	// the review page to decide.
+	RequireReview bool `json:"require_review"`
 }
 
 func (c *mountConfig) effectiveNotifierType() string {

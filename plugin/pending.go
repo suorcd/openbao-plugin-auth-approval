@@ -112,6 +112,12 @@ func (s *pendingStore) remove(id string) {
 // It returns false for an unknown id or a bad token.
 // Both cases look the same to the caller.
 func (s *pendingStore) decideVerified(id, token string, approved bool) bool {
+	return s.decideVerifiedDecision(id, token, decision{approved: approved})
+}
+
+// decideVerifiedDecision is decideVerified with reviewer
+// down-scoping. The login path clamps every override.
+func (s *pendingStore) decideVerifiedDecision(id, token string, dec decision) bool {
 	s.mu.Lock()
 	entry, ok := s.entries[id]
 	if ok && tokenMatches(entry.actionToken(), token) {
@@ -123,7 +129,7 @@ func (s *pendingStore) decideVerified(id, token string, approved bool) bool {
 	if !ok {
 		return false
 	}
-	entry.decision <- decision{approved: approved}
+	entry.decision <- dec
 	return true
 }
 

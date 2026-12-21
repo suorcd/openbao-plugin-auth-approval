@@ -151,6 +151,7 @@ It returns a `*_set` boolean value instead.
 | `timeout_seconds` | Approval wait limit. Default 45. |
 | `max_pending` | Pending request cap. Default 16. |
 | `require_enrollment` | Require enrolled agent identity. Default false. |
+| `require_review` | Disable direct notification actions. Default false. |
 | `ca_cert` | Optional PEM CA bundle for notifier calls. |
 | `tls_server_name` | Optional TLS server name for notifier calls. |
 
@@ -288,6 +289,28 @@ Each authenticated request uses one use.
 That includes `auth/token/lookup-self`.
 A one-use token burns its use on a lookup-self check.
 Budget uses for each call the helper must make.
+
+## Review page
+
+Each notification carries a review URL.
+The ntfy message opens it on tap.
+It also has a Review action.
+The webhook body has a `review_url` field.
+The page shows verified facts in one card.
+It shows caller text in a labeled unverified card.
+Claims appear in a monospace box.
+The page works only from mesh-joined devices.
+OpenBao is never on the open web for this plugin.
+The view token in the URL is read-only.
+It is short-lived and bound to one request.
+Browser history and logs may keep the URL.
+Treat the review URL as a secret until it expires.
+Opening the page changes no state.
+The form can lower the token lifetime.
+It can also force a single-use token.
+It can never raise a limit past the resolved scope.
+Set `require_review=true` to disable direct actions.
+Then the approver must open the review page to decide.
 
 ## Providers
 

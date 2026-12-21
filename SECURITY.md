@@ -145,3 +145,17 @@ can request it. The check runs before any notification.
 The lifetime cap and use limit come from the scope.
 The caller cannot raise either limit.
 Scope administration needs a root token or sudo capability.
+
+## Review page
+
+The review page is unauthenticated at the HTTP layer.
+A per-request view token gates it in constant time.
+The view token is distinct from the action token.
+It cannot approve or deny a request.
+GET never mutates state.
+All caller text is HTML-escaped by html/template.
+The form posts the action token to the callback path.
+Reviewer overrides can only lower lifetime or uses.
+Exposure beyond the Nebula mesh needs operator opt-in.
+Listener public routes and mount allowed public paths
+are that explicit opt-in. Do not enable them by default.
