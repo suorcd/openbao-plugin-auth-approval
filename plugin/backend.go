@@ -28,6 +28,13 @@ type backend struct {
 	// stable across the first three PRs.
 	mu         sync.Mutex
 	httpClient *cachedClient
+
+	// pending holds login requests that wait for a decision.
+	pending *pendingStore
+
+	// ctx ends when Clean runs. It cancels waiting logins.
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
 // Factory is the plugin entrypoint OpenBao calls per mount.
@@ -40,7 +47,8 @@ func Factory(ctx context.Context, conf *logical.BackendConfig) (logical.Backend,
 }
 
 func newBackend() *backend {
-	b := &backend{}
+	ctx, cancel := context.WithCancel(context.Background())
+	b := &backend{pending: newPendingStore(), ctx: ctx, cancel: cancel}
 	b.Backend = &framework.Backend{
 		Help:           strings.TrimSpace(backendHelp),
 		BackendType:    logical.TypeCredential,
@@ -74,10 +82,12 @@ func (b *backend) invalidate(ctx context.Context, key string) {
 	}
 }
 
-// clean runs on plugin reload, step-down, or seal. In-flight
-// login waits get canceled here once #4 lands; for now it drops
-// the cached HTTP client so no stale CA pool survives a reload.
+// clean runs on plugin reload, step-down, or seal.
+// It cancels each waiting login at once.
+// It drops the cached HTTP client.
+// No stale CA pool survives a reload.
 func (b *backend) clean(ctx context.Context) {
+	b.cancel()
 	b.clearHTTPClient()
 }
 
@@ -113,6 +123,16 @@ type mountConfig struct {
 	// notifier calls, for mesh addresses that do not match the
 	// certificate.
 	TLSServerName string `json:"tls_server_name"`
+
+	// CallbackBaseURL is the public base URL of this OpenBao
+	// server, for example "https://bao.mesh.example:8200".
+	// The callback URL is this value plus "/v1/", the mount
+	// point, and "callback".
+	CallbackBaseURL string `json:"callback_base_url"`
+
+	// TimeoutSeconds bounds one approval wait.
+	// Zero means the default timeout.
+	TimeoutSeconds int64 `json:"timeout_seconds"`
 }
 
 func (c *mountConfig) effectiveNotifierType() string {
@@ -127,6 +147,19 @@ func (c *mountConfig) tokenTTL() time.Duration {
 		return 5 * time.Minute
 	}
 	return time.Duration(c.TokenTTLSeconds) * time.Second
+}
+
+// defaultTimeoutSeconds bounds one approval wait by default.
+// It stays below the default client timeout of 60 seconds.
+// A human who needs more time needs a client with a longer
+// timeout and a larger timeout_seconds value.
+const defaultTimeoutSeconds = 45
+
+func (c *mountConfig) approvalTimeout() time.Duration {
+	if c == nil || c.TimeoutSeconds <= 0 {
+		return defaultTimeoutSeconds * time.Second
+	}
+	return time.Duration(c.TimeoutSeconds) * time.Second
 }
 
 func (b *backend) loadConfig(ctx context.Context, s logical.Storage) (*mountConfig, error) {
