@@ -103,3 +103,48 @@ No live k3s cluster has run this proxy yet.
 No real MCP client has tested interop yet.
 Tests use a fake OpenBao server.
 Treat the first live run as an alpha test.
+
+## Master and minion target
+
+The proxy is the master. It stays thin and long-lived.
+It authenticates each agent. It submits approval.
+The alpha executor runs in the master process.
+The executor sits behind one interface in code.
+
+The target executor spawns one minion per request.
+A minion is a short-lived Kubernetes Job.
+The scoped token rides in a short-lived secret mount.
+The Job has a hard deadline and resource limits.
+A network policy limits it to its target only.
+It returns the result through the master.
+It dies with the token and its filesystem.
+
+Minions are typed. Known types are `ssh`, `kubectl`,
+`git`, `kv-read`, and `priv-command`.
+Each scope maps to exactly one type in config.
+The master selects from an allowlisted catalog.
+Catalog images must pin a sha256 digest.
+The agent cannot choose an image or a type.
+Each type has its own network policy example.
+Each type has its own deadline and limits.
+
+```json
+"minions": {
+  "namespace": "agents",
+  "catalog": {
+    "kv-read": {
+      "image": "registry.example.invalid/minion-kv@sha256:REPLACE_ME",
+      "deadline_seconds": 60,
+      "cpu_limit": "100m",
+      "memory_limit": "64Mi"
+    }
+  },
+  "scope_types": { "read": "kv-read" }
+}
+```
+
+Example manifests live in `deploy/k3s/minion`.
+Master RBAC covers Jobs and secrets in one namespace.
+RBAC is role-based access control in Kubernetes.
+No live cluster has verified these manifests yet.
+Minion Jobs are a hardening step before past-alpha.
