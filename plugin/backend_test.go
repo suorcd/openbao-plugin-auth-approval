@@ -37,8 +37,8 @@ func TestBackendShape(t *testing.T) {
 	if b.BackendType != logical.TypeCredential {
 		t.Fatalf("BackendType = %v, want TypeCredential", b.BackendType)
 	}
-	if got := b.PathsSpecial.Unauthenticated; len(got) != 3 || got[0] != "login" || got[1] != "callback" || got[2] != "review/*" {
-		t.Fatalf("Unauthenticated = %v, want [login callback review/*] only", got)
+	if got := b.PathsSpecial.Unauthenticated; len(got) != 4 || got[0] != "login" || got[1] != "callback" || got[2] != "review/*" || got[3] != "poll" {
+		t.Fatalf("Unauthenticated = %v, want [login callback review/* poll] only", got)
 	}
 	found := false
 	for _, p := range b.PathsSpecial.SealWrapStorage {

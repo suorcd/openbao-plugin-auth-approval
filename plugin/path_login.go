@@ -41,6 +41,10 @@ func pathLogin(b *backend) *framework.Path {
 				Type:        framework.TypeMap,
 				Description: "Structured claim values. The bao CLI needs JSON for this map.",
 			},
+			"async": {
+				Type:        framework.TypeBool,
+				Description: "Return a request id and poll token at once. Poll the poll path for the decision.",
+			},
 			"reason": {
 				Type:        framework.TypeString,
 				Description: "Caller-supplied justification shown to the approver, sanitized and labeled unverified (#15).",
@@ -221,6 +225,36 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	approvalReq.DisableDirectActions = cfg.RequireReview
 	entry.request = approvalReq
 	entry.expiresAt = entry.createdAt.Add(cfg.approvalTimeout())
+	metadata := map[string]string{
+		"agent_id":         approvalReq.Caller.AgentID,
+		"request_id":       requestID,
+		"notifier_type":    cfg.effectiveNotifierType(),
+		"granted_policies": strings.Join(grantedPolicies, ","),
+	}
+	if scope != nil {
+		metadata["scope"] = scope.Name
+	}
+	for key, value := range claims {
+		metadata["claim_"+key] = value
+	}
+	authTemplate := &logical.Auth{
+		Policies:    grantedPolicies,
+		TTL:         tokenTTL,
+		MaxTTL:      maxTTL,
+		NumUses:     numUses,
+		Renewable:   false,
+		DisplayName: approvalReq.Caller.AgentID,
+		Metadata:    metadata,
+	}
+	if agent != nil {
+		// The alias ties this token to one identity
+		// entity. An operator can revoke each token
+		// for this agent in one operation.
+		metadata["enrolled"] = "true"
+		authTemplate.Alias = &logical.Alias{Name: agent.Name}
+	}
+	entry.authTemplate = authTemplate
+	entry.state = "pending"
 	// Pace the caller before any cost. A refused login
 	// sends no notification.
 	if !b.limiter.allow(approvalReq.Verified.RemoteAddr) {
@@ -238,14 +272,24 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		return logical.ErrorResponse(
 			"too many pending approval requests: try again later"), nil
 	}
-	// Always remove the entry. A decision consumes it first.
-	// Remove is safe after a decision.
-	defer b.pending.remove(requestID)
-
 	if err := notifier.Send(ctx, approvalReq); err != nil {
+		b.pending.remove(requestID)
 		return logical.ErrorResponse(
 			fmt.Sprintf("send approval request: %v", err)), nil
 	}
+	if d.Get("async").(bool) {
+		// The entry stays in the bounded store. A watcher
+		// records the outcome. Poll collects it one time.
+		go b.watchAsync(entry, cfg.approvalTimeout())
+		return &logical.Response{Data: map[string]interface{}{
+			"request_id":         requestID,
+			"poll_token":         entry.pollToken(),
+			"status":             "pending",
+			"expires_in_seconds": int64(cfg.approvalTimeout().Seconds()),
+		}}, nil
+	}
+	// Always remove the entry on the synchronous path.
+	defer b.pending.remove(requestID)
 
 	timer := time.NewTimer(cfg.approvalTimeout())
 	defer timer.Stop()
@@ -254,41 +298,7 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		if !dec.approved {
 			return nil, logical.ErrPermissionDenied
 		}
-		metadata := map[string]string{
-			"agent_id":         approvalReq.Caller.AgentID,
-			"request_id":       requestID,
-			"notifier_type":    cfg.effectiveNotifierType(),
-			"granted_policies": strings.Join(grantedPolicies, ","),
-		}
-		if dec.ttlOverride > 0 && dec.ttlOverride < tokenTTL {
-			tokenTTL = dec.ttlOverride
-		}
-		if dec.forceSingleUse {
-			numUses = 1
-		}
-		if scope != nil {
-			metadata["scope"] = scope.Name
-		}
-		for key, value := range claims {
-			metadata["claim_"+key] = value
-		}
-		auth := &logical.Auth{
-			Policies:    grantedPolicies,
-			TTL:         tokenTTL,
-			MaxTTL:      maxTTL,
-			NumUses:     numUses,
-			Renewable:   false,
-			DisplayName: approvalReq.Caller.AgentID,
-			Metadata:    metadata,
-		}
-		if agent != nil {
-			// The alias ties this token to one identity
-			// entity. An operator can revoke each token
-			// for this agent in one operation.
-			metadata["enrolled"] = "true"
-			auth.Alias = &logical.Alias{Name: agent.Name}
-		}
-		return &logical.Response{Auth: auth}, nil
+		return &logical.Response{Auth: applyDecision(authTemplate, dec)}, nil
 	case <-timer.C:
 		return logical.ErrorResponse(
 			"approval request timed out"), nil
@@ -378,4 +388,96 @@ func (b *backend) handleCallback(ctx context.Context, req *logical.Request, d *f
 	return &logical.Response{
 		Data: map[string]interface{}{"status": "recorded"},
 	}, nil
+}
+
+// applyDecision clones an auth template and applies
+// reviewer down-scoping. Overrides only lower limits.
+func applyDecision(template *logical.Auth, dec decision) *logical.Auth {
+	auth := *template
+	auth.Policies = append([]string{}, template.Policies...)
+	auth.Metadata = map[string]string{}
+	for key, value := range template.Metadata {
+		auth.Metadata[key] = value
+	}
+	if template.Alias != nil {
+		auth.Alias = &logical.Alias{Name: template.Alias.Name}
+	}
+	if dec.ttlOverride > 0 && dec.ttlOverride < auth.TTL {
+		auth.TTL = dec.ttlOverride
+	}
+	if dec.forceSingleUse {
+		auth.NumUses = 1
+	}
+	return &auth
+}
+
+// pollCollectGrace bounds how long a terminal async entry
+// waits for collection. The pending cap bounds the count.
+const pollCollectGrace = 5 * time.Minute
+
+// watchAsync records the outcome of one async login. The
+// pending lifetime is the approval timeout. Polling never
+// extends it.
+func (b *backend) watchAsync(entry *pendingEntry, timeout time.Duration) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case dec := <-entry.decision:
+		if dec.approved {
+			b.pending.setOutcome(entry.id, "approved", dec)
+		} else {
+			b.pending.setOutcome(entry.id, "denied", dec)
+		}
+	case <-timer.C:
+		b.pending.setOutcome(entry.id, "expired", decision{})
+	case <-b.ctx.Done():
+		b.pending.setOutcome(entry.id, "expired", decision{})
+	}
+	grace := time.NewTimer(pollCollectGrace)
+	defer grace.Stop()
+	select {
+	case <-grace.C:
+		b.pending.remove(entry.id)
+	case <-b.ctx.Done():
+		b.pending.remove(entry.id)
+	}
+}
+
+func pathPoll(b *backend) *framework.Path {
+	return &framework.Path{
+		Pattern: "poll",
+		Fields: map[string]*framework.FieldSchema{
+			"request_id": {Type: framework.TypeString,
+				Description: "Async login request identifier."},
+			"poll_token": {Type: framework.TypeString,
+				Description: "Per-request poll capability token."},
+		},
+		Operations: map[logical.Operation]framework.OperationHandler{
+			logical.UpdateOperation: &framework.PathOperation{Callback: b.handlePoll},
+			logical.CreateOperation: &framework.PathOperation{Callback: b.handlePoll},
+			logical.ReadOperation:   &framework.PathOperation{Callback: b.handlePoll},
+		},
+		HelpSynopsis:    "Poll one async login for its decision.",
+		HelpDescription: "Unauthenticated. The poll token gates collection. A terminal result collects one time only.",
+	}
+}
+
+// handlePoll returns pending, or one terminal result.
+// An unknown id polls as expired. No internals leak.
+func (b *backend) handlePoll(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	state, auth, found, tokenOK := b.pending.collectPoll(
+		d.Get("request_id").(string), d.Get("poll_token").(string))
+	if found && !tokenOK {
+		return logical.ErrorResponse("poll token refused"), nil
+	}
+	if !found {
+		return &logical.Response{Data: map[string]interface{}{
+			"status": "expired"}}, nil
+	}
+	resp := &logical.Response{Data: map[string]interface{}{
+		"status": state}}
+	if state == "approved" {
+		resp.Auth = auth
+	}
+	return resp, nil
 }

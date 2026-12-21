@@ -193,6 +193,36 @@ The client timeout must also allow the longer wait.
 Approval returns a token with the mount policies.
 The token is not renewable.
 
+## Async login and poll
+
+A held connection can hit a proxy or client timeout.
+Use async mode when the approver may need more time.
+Set a larger `timeout_seconds` value for a longer wait.
+
+```shell
+bao write auth/approval/login \
+    agent_id=bot-1 \
+    agent_token="$AGENT_TOKEN" \
+    async=true \
+    reason="deploy the new build"
+```
+
+The reply has a `request_id` and a `poll_token`.
+It has no token yet. Poll for the decision:
+
+```shell
+bao write auth/approval/poll \
+    request_id="$REQUEST_ID" \
+    poll_token="$POLL_TOKEN"
+```
+
+Poll returns `pending`, `approved`, `denied`, or `expired`.
+An approved poll returns the token one time only.
+Polling never extends the approval timeout.
+The pending cap and rate limits apply unchanged.
+Treat the poll token as a secret.
+Only the requesting agent should hold it.
+
 ## Two privilege tiers with two mounts
 
 Mount the plugin two times for two tiers.
