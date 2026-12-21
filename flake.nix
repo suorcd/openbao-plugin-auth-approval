@@ -16,10 +16,36 @@
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
+        vendorHash = "sha256-PQi7jkgvfQO2+ARgQG7iMYRARnkDAJBmG7wJtRCEwVo=";
       in
       {
         packages = rec {
-          default = openbao-plugin-auth-approval;
+          # The default output holds both binaries.
+          # CI builds it, so the helper cannot rot.
+          default = pkgs.symlinkJoin {
+            name = "openbao-plugin-auth-approval-0.1.0";
+            paths = [
+              openbao-plugin-auth-approval
+              bao-approval-helper
+            ];
+          };
+
+          bao-approval-helper = pkgs.buildGo127Module {
+            pname = "bao-approval-helper";
+            version = "0.1.0";
+            src = ./.;
+            subPackages = [ "cmd/bao-approval-helper" ];
+            inherit vendorHash;
+            # The plugin check phase runs the full suite,
+            # helper tests included, with a real ntfy.
+            doCheck = false;
+            meta = with pkgs.lib; {
+              description = "Client helpers for human-approved OpenBao tokens";
+              homepage = "https://github.com/suorcd/openbao-plugin-auth-approval";
+              license = licenses.mit;
+              maintainers = [ ];
+            };
+          };
 
           openbao-plugin-auth-approval =
             let
@@ -43,7 +69,7 @@
                 "-X main.version=v${version}"
               ];
 
-              vendorHash = "sha256-PQi7jkgvfQO2+ARgQG7iMYRARnkDAJBmG7wJtRCEwVo=";
+              inherit vendorHash;
 
               # The check phase runs the full test suite and
               # one real ntfy integration test. It starts the
@@ -135,5 +161,14 @@
           '';
         };
       }
-    );
+    )
+    // {
+      nixosModules.default =
+        { pkgs, lib, ... }:
+        {
+          imports = [ ./nix/module.nix ];
+          services.bao-approval-helper.package =
+            lib.mkDefault self.packages.${pkgs.system}.bao-approval-helper;
+        };
+    };
 }
