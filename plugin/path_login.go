@@ -53,6 +53,17 @@ func newRequestID() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
+// newRequestSecret returns a 256-bit per-request secret.
+// Capability tokens derive from this secret by HMAC label.
+// The raw secret never leaves this process.
+func newRequestSecret() ([]byte, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return nil, fmt.Errorf("generate request secret: %w", err)
+	}
+	return buf, nil
+}
+
 // callbackURL builds the callback URL for one mount.
 // The base is the public base URL of the OpenBao server.
 // The result adds "/v1/", the mount point, and "callback".
@@ -83,13 +94,26 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	if err != nil {
 		return nil, err
 	}
+	secret, err := newRequestSecret()
+	if err != nil {
+		return nil, err
+	}
+	entry := &pendingEntry{
+		id:        requestID,
+		createdAt: time.Now(),
+		decision:  make(chan bool, 1),
+		secret:    secret,
+	}
+	actionToken := entry.actionToken()
 	approveBody := map[string]interface{}{
-		"request_id": requestID,
-		"action":     "approve",
+		"request_id":   requestID,
+		"action":       "approve",
+		"action_token": actionToken,
 	}
 	denyBody := map[string]interface{}{
-		"request_id": requestID,
-		"action":     "deny",
+		"request_id":   requestID,
+		"action":       "deny",
+		"action_token": actionToken,
 	}
 	approvalReq, err := buildApprovalRequest(cfg, req, requestID,
 		d.Get("agent_id").(string), d.Get("reason").(string),
@@ -101,12 +125,7 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	if err != nil {
 		return logical.ErrorResponse(err.Error()), nil
 	}
-	entry := &pendingEntry{
-		id:        requestID,
-		agentID:   approvalReq.Caller.AgentID,
-		createdAt: time.Now(),
-		decision:  make(chan bool, 1),
-	}
+	entry.agentID = approvalReq.Caller.AgentID
 	if !b.pending.add(entry) {
 		return nil, errors.New("request id collision: try again")
 	}
@@ -163,6 +182,10 @@ func pathCallback(b *backend) *framework.Path {
 				Type:        framework.TypeString,
 				Description: "approve or deny.",
 			},
+			"action_token": {
+				Type:        framework.TypeString,
+				Description: "Per-request capability token from the notification.",
+			},
 		},
 		Operations: map[logical.Operation]framework.OperationHandler{
 			logical.UpdateOperation: &framework.PathOperation{
@@ -173,7 +196,7 @@ func pathCallback(b *backend) *framework.Path {
 			},
 		},
 		HelpSynopsis:    "Approve or deny a pending login.",
-		HelpDescription: "Unauthenticated. A valid decision consumes the pending request one time only.",
+		HelpDescription: "Unauthenticated. The per-request capability token authenticates the decision. A valid decision consumes the pending request one time only.",
 	}
 }
 
@@ -189,7 +212,10 @@ func (b *backend) handleCallback(ctx context.Context, req *logical.Request, d *f
 		return logical.ErrorResponse(
 			"action must be approve or deny"), nil
 	}
-	if !b.pending.decide(requestID, approved) {
+	// A bad token and an unknown id return the same error.
+	// A bad token leaves the entry alive for the approver.
+	if !b.pending.decideVerified(requestID,
+		d.Get("action_token").(string), approved) {
 		return logical.ErrorResponse("request not found"), nil
 	}
 	return &logical.Response{

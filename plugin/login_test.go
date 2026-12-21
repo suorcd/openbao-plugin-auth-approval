@@ -114,7 +114,8 @@ func TestLoginApproveIssuesToken(t *testing.T) {
 		t.Fatalf("RemoteAddr = %q", req.Verified.RemoteAddr)
 	}
 	resp := handle(t, b, s, logical.UpdateOperation, "callback",
-		map[string]interface{}{"request_id": req.RequestID, "action": "approve"})
+		map[string]interface{}{"request_id": req.RequestID, "action": "approve",
+			"action_token": req.ApproveBody["action_token"]})
 	if resp.IsError() {
 		t.Fatalf("callback error: %#v", resp)
 	}
@@ -146,7 +147,8 @@ func TestLoginApproveIssuesToken(t *testing.T) {
 	}
 	// Replay finds no entry.
 	resp = handle(t, b, s, logical.UpdateOperation, "callback",
-		map[string]interface{}{"request_id": req.RequestID, "action": "approve"})
+		map[string]interface{}{"request_id": req.RequestID, "action": "approve",
+			"action_token": req.ApproveBody["action_token"]})
 	if !resp.IsError() {
 		t.Fatalf("replay resp = %#v, want error", resp)
 	}
@@ -164,7 +166,8 @@ func TestLoginDenyAndUnknownCallback(t *testing.T) {
 		t.Fatalf("unknown callback resp = %#v, want error", resp)
 	}
 	handle(t, b, s, logical.UpdateOperation, "callback",
-		map[string]interface{}{"request_id": req.RequestID, "action": "deny"})
+		map[string]interface{}{"request_id": req.RequestID, "action": "deny",
+			"action_token": req.DenyBody["action_token"]})
 	select {
 	case got := <-out:
 		if !errors.Is(got.err, logical.ErrPermissionDenied) {
