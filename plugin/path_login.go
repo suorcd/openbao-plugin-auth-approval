@@ -25,6 +25,10 @@ func pathLogin(b *backend) *framework.Path {
 				Type:        framework.TypeString,
 				Description: "Self-asserted agent identifier in v0.1.0. Enrolled identity is #13.",
 			},
+			"agent_token": {
+				Type:        framework.TypeString,
+				Description: "Enrollment token for agent_id. Required when require_enrollment is true. Always checked when presented.",
+			},
 			"reason": {
 				Type:        framework.TypeString,
 				Description: "Caller-supplied justification shown to the approver, sanitized and labeled unverified (#15).",
@@ -115,11 +119,38 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		"action":       "deny",
 		"action_token": actionToken,
 	}
+	agentID := d.Get("agent_id").(string)
+	presentedToken := d.Get("agent_token").(string)
+	var agent *enrolledAgent
+	if cfg.RequireEnrollment || presentedToken != "" {
+		// Enrollment is opt-in per mount. A presented
+		// token is always checked, so a bad token can
+		// not fall back to the self-asserted flow.
+		cleanID, err := sanitizeAgentID(agentID)
+		if err != nil {
+			return logical.ErrorResponse(err.Error()), nil
+		}
+		agent, err = b.authenticateAgent(ctx, req.Storage, cleanID, presentedToken)
+		if err != nil {
+			return logical.ErrorResponse(err.Error()), nil
+		}
+		if len(agent.AllowedPolicies) == 0 {
+			return logical.ErrorResponse(
+				"enrolled agent has no allowed_policies for a login without a scope"), nil
+		}
+	}
 	approvalReq, err := buildApprovalRequest(cfg, req, requestID,
-		d.Get("agent_id").(string), d.Get("reason").(string),
+		agentID, d.Get("reason").(string),
 		cbURL, approveBody, denyBody)
 	if err != nil {
 		return logical.ErrorResponse(err.Error()), nil
+	}
+	grantedPolicies := append([]string{}, cfg.TokenPolicies...)
+	if agent != nil {
+		grantedPolicies = append([]string{}, agent.AllowedPolicies...)
+		approvalReq.Verified.Enrolled = true
+		approvalReq.Verified.AgentID = agent.Name
+		approvalReq.Verified.GrantedPolicies = grantedPolicies
 	}
 	// Pace the caller before any cost. A refused login
 	// sends no notification.
@@ -154,20 +185,28 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		if !approved {
 			return nil, logical.ErrPermissionDenied
 		}
-		return &logical.Response{
-			Auth: &logical.Auth{
-				Policies:    append([]string{}, cfg.TokenPolicies...),
-				TTL:         cfg.tokenTTL(),
-				MaxTTL:      cfg.tokenTTL(),
-				Renewable:   false,
-				DisplayName: approvalReq.Caller.AgentID,
-				Metadata: map[string]string{
-					"agent_id":      approvalReq.Caller.AgentID,
-					"request_id":    requestID,
-					"notifier_type": cfg.effectiveNotifierType(),
-				},
-			},
-		}, nil
+		metadata := map[string]string{
+			"agent_id":         approvalReq.Caller.AgentID,
+			"request_id":       requestID,
+			"notifier_type":    cfg.effectiveNotifierType(),
+			"granted_policies": strings.Join(grantedPolicies, ","),
+		}
+		auth := &logical.Auth{
+			Policies:    grantedPolicies,
+			TTL:         cfg.tokenTTL(),
+			MaxTTL:      cfg.tokenTTL(),
+			Renewable:   false,
+			DisplayName: approvalReq.Caller.AgentID,
+			Metadata:    metadata,
+		}
+		if agent != nil {
+			// The alias ties this token to one identity
+			// entity. An operator can revoke each token
+			// for this agent in one operation.
+			metadata["enrolled"] = "true"
+			auth.Alias = &logical.Alias{Name: agent.Name}
+		}
+		return &logical.Response{Auth: auth}, nil
 	case <-timer.C:
 		return logical.ErrorResponse(
 			"approval request timed out"), nil

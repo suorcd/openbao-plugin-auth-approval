@@ -29,6 +29,14 @@ type VerifiedScope struct {
 	// TokenTTL is the lifetime of the token approval will issue.
 	TokenTTL time.Duration
 
+	// Enrolled is true when the server checked an
+	// enrollment token for this agent (#13).
+	Enrolled bool
+
+	// AgentID is the enrolled agent name. It is set only
+	// when Enrolled is true. It is server-verified then.
+	AgentID string
+
 	// RemoteAddr is the peer address host, with no port.
 	// It is the Nebula overlay address of the caller.
 	// Forwarded headers are ignored in version 0.1.0.
@@ -165,6 +173,9 @@ func buildApprovalRequest(cfg *mountConfig, req *logical.Request, requestID, age
 func FormatPrompt(req ApprovalRequest) string {
 	var b strings.Builder
 	b.WriteString("Verified by the server:\n")
+	if req.Verified.Enrolled {
+		fmt.Fprintf(&b, "Enrolled agent: %s\n", req.Verified.AgentID)
+	}
 	if req.Verified.MountPoint != "" {
 		fmt.Fprintf(&b, "Mount: %s\n", req.Verified.MountPoint)
 	}
@@ -182,7 +193,9 @@ func FormatPrompt(req ApprovalRequest) string {
 	}
 	fmt.Fprintf(&b, "Request: %s\n", req.RequestID)
 	b.WriteString("\nUnverified caller text. The caller chose these values:\n")
-	fmt.Fprintf(&b, "Agent (self-reported): %s\n", req.Caller.AgentID)
+	if !req.Verified.Enrolled {
+		fmt.Fprintf(&b, "Agent (self-reported): %s\n", req.Caller.AgentID)
+	}
 	reason := req.Caller.Reason
 	if reason == "" {
 		reason = "(no reason given)"

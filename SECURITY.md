@@ -63,14 +63,24 @@ It is not proof of who is asking.
 Read the verified facts before you approve.
 Treat caller text as a claim, not as evidence.
 
+Enrollment changes this for one mount at a time.
+Set `require_enrollment=true` to require agent identity.
+The agent presents its enrollment token at login.
+The plugin checks the token hash before any notification.
+The prompt then shows the enrolled agent as verified.
+Approval issues only that agent allowed policies.
+A presented token is always checked.
+A bad token never falls back to the self-asserted flow.
+Agent administration needs a root token or sudo capability.
+The plugin stores only a hash of each enrollment token.
+
 ## One policy list per mount
 
-All approved logins on a mount get the mount policies.
-There is no per-agent policy scoping in version 0.1.0.
+Self-asserted logins on a mount get the mount policies.
+Enrolled logins get only their allowed policies.
 Use two mounts for two privilege tiers.
 One example is a read-only mount.
 One example is a deploy mount.
-Enrolled identity and scopes come in version 0.2.0.
 
 ## The notification channel is a trust boundary
 

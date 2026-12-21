@@ -43,6 +43,10 @@ func pathConfig(b *backend) *framework.Path {
 				Type:        framework.TypeInt,
 				Description: "Maximum pending approval requests. Zero means the default cap of 16.",
 			},
+			"require_enrollment": {
+				Type:        framework.TypeBool,
+				Description: "Require enrolled agent identity on login. False keeps the self-asserted v0.1.0 flow.",
+			},
 			"tls_server_name": {
 				Type:        framework.TypeString,
 				Description: "Optional TLS server name override for outbound notifier calls.",
@@ -83,11 +87,12 @@ func (b *backend) handleConfigRead(ctx context.Context, req *logical.Request, d 
 			// read; *_set booleans report presence (#14).
 			"notifier_config": redactNotifierConfig(
 				declaredSecretKeys(cfg.effectiveNotifierType()), cfg.NotifierConfig),
-			"callback_base_url": cfg.CallbackBaseURL,
-			"timeout_seconds":   cfg.TimeoutSeconds,
-			"max_pending":       cfg.MaxPending,
-			"ca_cert":           cfg.CACert,
-			"tls_server_name":   cfg.TLSServerName,
+			"callback_base_url":  cfg.CallbackBaseURL,
+			"timeout_seconds":    cfg.TimeoutSeconds,
+			"max_pending":        cfg.MaxPending,
+			"require_enrollment": cfg.RequireEnrollment,
+			"ca_cert":            cfg.CACert,
+			"tls_server_name":    cfg.TLSServerName,
 		},
 	}, nil
 }
@@ -127,6 +132,9 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 	}
 	if v, ok := d.GetOk("max_pending"); ok {
 		cfg.MaxPending = int64(v.(int))
+	}
+	if _, ok := d.Raw["require_enrollment"]; ok {
+		cfg.RequireEnrollment = d.Get("require_enrollment").(bool)
 	}
 	if v, ok := d.GetOk("ca_cert"); ok {
 		cfg.CACert = v.(string)

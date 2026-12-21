@@ -148,6 +148,7 @@ It returns a `*_set` boolean value instead.
 | `callback_base_url` | Base URL that reaches this OpenBao node. |
 | `timeout_seconds` | Approval wait limit. Default 45. |
 | `max_pending` | Pending request cap. Default 16. |
+| `require_enrollment` | Require enrolled agent identity. Default false. |
 | `ca_cert` | Optional PEM CA bundle for notifier calls. |
 | `tls_server_name` | Optional TLS server name for notifier calls. |
 
@@ -202,7 +203,46 @@ bao auth enable -path=approval-deploy openbao-plugin-auth-approval
 Configure `auth/approval-ro/config` with read-only policies.
 Configure `auth/approval-deploy/config` with deploy policies.
 The approver sees the mount in each prompt.
-Per-agent scoping arrives in version 0.2.0.
+Per-agent scoping is also available. See the next section.
+
+## Enrolled agents
+
+Enrollment binds one agent name to a secret token.
+It also binds the name to allowed policies and scopes.
+Agent administration needs a root token or sudo capability.
+
+```shell
+bao write auth/approval/agents/bot-1 \
+    allowed_policies=agent-readonly \
+    allowed_scopes=deploy
+```
+
+The write returns a generated enrollment token one time.
+Store that token in the agent secret store at once.
+The plugin stores only a hash of the token.
+A hash is a one-way digest of the token.
+Supply `enrollment_token` to choose or rotate the token.
+An update without a token keeps the current token.
+
+Set `require_enrollment=true` in the mount config.
+Then each login must present its enrollment token.
+
+```shell
+bao write auth/approval/login \
+    agent_id=bot-1 \
+    agent_token="$AGENT_TOKEN" \
+    reason="read the deploy config"
+```
+
+The prompt shows the enrolled agent as a verified fact.
+Approval issues the agent allowed policies.
+It does not issue the mount policies for an enrolled agent.
+A presented token is always checked.
+A bad token never falls back to the self-asserted flow.
+With `require_enrollment=false`, a login with no token
+keeps the self-asserted flow from version 0.1.0.
+Set `disabled=true` on an agent to stop its logins.
+Delete the agent record to remove the enrollment.
 
 ## Providers
 
