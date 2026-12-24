@@ -29,6 +29,12 @@ func TestClaimValidationRejectsBadMaps(t *testing.T) {
 		"bidi isolate":  {"target": "\u2066web01\u2069"},
 		"zero width":    {"target": "web\u200b01"},
 		"line sep":      {"target": "web01\u2028Policy: readonly"},
+		"hangul fill":   {"target": "web01\u3164"},
+		"choseong fill": {"target": "\u115fweb01"},
+		"braille blank": {"target": "web\u280001"},
+		"cgj":           {"target": "web\u034f01"},
+		"var selector":  {"target": "web01\ufe0f"},
+		"nbsp":          {"target": "web\u00a001"},
 		"empty value":   {"target": ""},
 		"non-string":    {"target": 42},
 	}
