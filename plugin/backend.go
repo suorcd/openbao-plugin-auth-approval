@@ -69,12 +69,15 @@ func newBackend() *backend {
 				"poll",
 			},
 			// Root paths need a root token or the sudo
-			// capability. Agent and scope administration
-			// is never unauthenticated.
+			// capability. Agent, scope, config, and
+			// pending administration is never unauthenticated.
+			// A config write sets token policies and the
+			// notifier URL. It is equal to admin access.
 			Root: []string{
 				"agents*",
 				"scopes*",
 				"pending*",
+				"config",
 			},
 			SealWrapStorage: []string{
 				configStoragePath,

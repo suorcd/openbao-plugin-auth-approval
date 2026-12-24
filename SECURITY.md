@@ -125,6 +125,9 @@ Config storage is seal wrapped where the seal supports it.
 Barrier encryption covers the storage in all cases.
 A config read never returns a secret value.
 It returns a `*_set` boolean value instead.
+A config write needs a root token or the sudo capability.
+A config write is equal to administrator access.
+It sets the token policies and the notifier URL.
 Treat config backups as secret material.
 Treat the whole mount config as secret.
 

@@ -32,6 +32,26 @@ func handle(t *testing.T, b *backend, s logical.Storage, op logical.Operation, p
 	return resp
 }
 
+// TestConfigPathIsRootProtected covers M1.
+// A config write sets token policies and a notifier URL.
+// It must need the same capability as agent administration.
+func TestConfigPathIsRootProtected(t *testing.T) {
+	b := newBackend()
+	want := map[string]bool{
+		"agents*": false, "scopes*": false, "pending*": false, "config": false,
+	}
+	for _, p := range b.PathsSpecial.Root {
+		if _, ok := want[p]; ok {
+			want[p] = true
+		}
+	}
+	for p, seen := range want {
+		if !seen {
+			t.Fatalf("PathsSpecial.Root = %v, want it to include %q", b.PathsSpecial.Root, p)
+		}
+	}
+}
+
 func TestBackendShape(t *testing.T) {
 	b := newBackend()
 	if b.BackendType != logical.TypeCredential {
