@@ -49,6 +49,15 @@ func (f *fakeBao) handler() http.Handler {
 			"auth": map[string]interface{}{"client_token": "issued-token-secret"},
 		})
 	})
+	mux.HandleFunc("/v1/auth/token/lookup-self", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Vault-Token") != "issued-token-secret" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"data": map[string]interface{}{"id": "issued-token-secret"},
+		})
+	})
 	mux.HandleFunc("/v1/secret/data/app", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Vault-Token") != "issued-token-secret" {
 			w.WriteHeader(http.StatusForbidden)
@@ -57,6 +66,17 @@ func (f *fakeBao) handler() http.Handler {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"data": map[string]interface{}{
 				"data": map[string]interface{}{"password": "hunter2"},
+			},
+		})
+	})
+	mux.HandleFunc("/v1/secret/data/deploy", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Vault-Token") != "issued-token-secret" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"data": map[string]interface{}{
+				"data": map[string]interface{}{"kubeconfig": "example"},
 			},
 		})
 	})
@@ -87,9 +107,11 @@ func testServer(t *testing.T) (*server, *bytes.Buffer) {
 		Agents: []agentConfig{
 			{Name: "bot-a", CredentialSHA256: hashHex("cred-a"),
 				EnrollmentTokenFile: tokA, AllowedScopes: []string{"read"},
+				AllowedPaths:  map[string][]string{"read": {"secret/data/app"}},
 				MaxConcurrent: 2, RatePerMinute: 60},
 			{Name: "bot-b", CredentialSHA256: hashHex("cred-b"),
 				EnrollmentTokenFile: tokB, AllowedScopes: []string{"deploy"},
+				AllowedPaths:  map[string][]string{"deploy": {"secret/data/deploy"}},
 				MaxConcurrent: 2, RatePerMinute: 60},
 		},
 	}
