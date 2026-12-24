@@ -58,6 +58,7 @@ Hash one credential with `sha256sum` before use.
   "bao_addr": "https://bao.mesh.example:8200",
   "mount": "auth/approval",
   "ca_cert_file": "/run/secrets/bao-approval-mcp/ca.pem",
+  "allow_plain_http": true,
   "agents": [
     {
       "name": "bot-1",
@@ -76,6 +77,8 @@ Set `tls_cert_file` and `tls_key_file` together.
 Set `client_ca_file` to require client certificates.
 Plain HTTP needs a mesh-only listener.
 Plain HTTP also needs a network policy.
+Plain HTTP on a non-loopback address needs `allow_plain_http` true.
+A partial TLS config fails at start.
 
 Stdio mode serves one named local agent.
 Use `-stdio-agent bot-1` for a local MCP client.

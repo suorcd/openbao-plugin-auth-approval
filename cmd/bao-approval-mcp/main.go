@@ -38,15 +38,16 @@ import (
 // config is the proxy configuration file. It holds no
 // secret value. It names secret files instead.
 type config struct {
-	Listen     string        `json:"listen"`
-	BaoAddr    string        `json:"bao_addr"`
-	Mount      string        `json:"mount"`
-	CACertFile string        `json:"ca_cert_file"`
-	TLSCert    string        `json:"tls_cert_file"`
-	TLSKey     string        `json:"tls_key_file"`
-	ClientCA   string        `json:"client_ca_file"`
-	Agents     []agentConfig `json:"agents"`
-	Minions    minionConfig  `json:"minions"`
+	Listen         string        `json:"listen"`
+	BaoAddr        string        `json:"bao_addr"`
+	Mount          string        `json:"mount"`
+	CACertFile     string        `json:"ca_cert_file"`
+	TLSCert        string        `json:"tls_cert_file"`
+	TLSKey         string        `json:"tls_key_file"`
+	ClientCA       string        `json:"client_ca_file"`
+	AllowPlainHTTP bool          `json:"allow_plain_http"`
+	Agents         []agentConfig `json:"agents"`
+	Minions        minionConfig  `json:"minions"`
 }
 
 // agentConfig binds one MCP credential to one enrolled
@@ -138,18 +139,21 @@ type handleEntry struct {
 }
 
 type server struct {
-	cfg     *config
-	agents  map[string]*agent
-	http    *http.Client
-	audit   io.Writer
-	auditMu sync.Mutex
-	mu      sync.Mutex
+	cfg      *config
+	agents   map[string]*agent
+	http     *http.Client
+	audit    io.Writer
+	auditMu  sync.Mutex
+	mu       sync.Mutex
 	handles  map[string]*handleEntry
 	now      func() time.Time
 	executor executor
 }
 
 func newServer(cfg *config, audit io.Writer) (*server, error) {
+	if err := checkListenerTLS(cfg); err != nil {
+		return nil, err
+	}
 	if cfg.Mount == "" {
 		cfg.Mount = "auth/approval"
 	}
@@ -216,6 +220,35 @@ func newServer(cfg *config, audit io.Writer) (*server, error) {
 		s.agents[ac.Name] = a
 	}
 	return s, nil
+}
+
+// checkListenerTLS refuses a partial TLS config and plain
+// HTTP on a non-loopback address without an explicit flag.
+func checkListenerTLS(cfg *config) error {
+	if (cfg.TLSCert == "") != (cfg.TLSKey == "") {
+		return errors.New("tls_cert_file and tls_key_file must be set together")
+	}
+	if cfg.ClientCA != "" && cfg.TLSCert == "" {
+		return errors.New("client_ca_file needs tls_cert_file and tls_key_file")
+	}
+	if cfg.TLSCert != "" || cfg.AllowPlainHTTP {
+		return nil
+	}
+	listen := cfg.Listen
+	if listen == "" {
+		listen = "127.0.0.1:8471"
+	}
+	host := listen
+	if h, _, err := net.SplitHostPort(listen); err == nil {
+		host = h
+	}
+	if host == "localhost" {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	return errors.New("plain HTTP on a non-loopback listener needs allow_plain_http true")
 }
 
 // authenticate maps a bearer credential to one agent.
