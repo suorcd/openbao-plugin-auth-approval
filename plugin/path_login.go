@@ -11,12 +11,24 @@ import (
 	"time"
 
 	"github.com/openbao/openbao/sdk/v2/framework"
+	"github.com/openbao/openbao/sdk/v2/helper/consts"
 	"github.com/openbao/openbao/sdk/v2/logical"
 )
 
 // errNotConfigured is returned by login on a mount with no
 // stored config. An error response, never a panic (#1).
 var errNotConfigured = errors.New("approval mount is not configured: write auth/approval/config first")
+
+// standbyForward refuses a request on a performance
+// standby node. Pending state is in the memory of one
+// node. The active node must handle the request.
+func (b *backend) standbyForward() error {
+	if sv := b.System(); sv != nil &&
+		sv.ReplicationState().HasState(consts.ReplicationPerformanceStandby) {
+		return logical.ErrPerfStandbyPleaseForward
+	}
+	return nil
+}
 
 func pathLogin(b *backend) *framework.Path {
 	return &framework.Path{
@@ -109,6 +121,9 @@ func mountURL(cfg *mountConfig, mountPoint, suffix string) (string, error) {
 }
 
 func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	if err := b.standbyForward(); err != nil {
+		return nil, err
+	}
 	// Pace the caller first, before any storage read or
 	// authentication work. A refused login sends no
 	// notification. Bad token attempts count too.
@@ -449,6 +464,9 @@ func pathCallback(b *backend) *framework.Path {
 }
 
 func (b *backend) handleCallback(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	if err := b.standbyForward(); err != nil {
+		return nil, err
+	}
 	requestID := d.Get("request_id").(string)
 	var approved bool
 	switch d.Get("action").(string) {
@@ -561,6 +579,9 @@ func pathPoll(b *backend) *framework.Path {
 // handlePoll returns pending, or one terminal result.
 // An unknown id polls as expired. No internals leak.
 func (b *backend) handlePoll(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	if err := b.standbyForward(); err != nil {
+		return nil, err
+	}
 	result := b.pending.collectPoll(
 		d.Get("request_id").(string), d.Get("poll_token").(string))
 	if result.found && !result.tokenOK {
