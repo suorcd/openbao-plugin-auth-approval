@@ -134,3 +134,30 @@ func TestWebhookServerErrorSurfaces(t *testing.T) {
 		t.Errorf("Send error = %v, want status 500", err)
 	}
 }
+
+// TestWebhookDoesNotFollowRedirect covers M14.
+// A redirect must not receive the capability token body.
+func TestWebhookDoesNotFollowRedirect(t *testing.T) {
+	var secondCalled bool
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		secondCalled = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer second.Close()
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, second.URL, http.StatusTemporaryRedirect)
+	}))
+	defer first.Close()
+	client, err := buildHTTPClient(&mountConfig{})
+	if err != nil {
+		t.Fatalf("buildHTTPClient: %v", err)
+	}
+	n := &webhookNotifier{endpoint: first.URL, client: client}
+	err = n.Send(context.Background(), testApprovalRequest())
+	if err == nil {
+		t.Fatal("Send accepted a 307 redirect")
+	}
+	if secondCalled {
+		t.Fatal("redirect target received the request")
+	}
+}
