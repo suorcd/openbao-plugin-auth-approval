@@ -103,16 +103,17 @@ func sanitizeReason(raw string) string {
 
 // collapseWhitespace makes text one line. It replaces
 // line breaks and tabs with one space. It removes all
-// other control characters. It never truncates. The
-// caller enforces its own length limit.
+// non-printable characters, including control, bidi,
+// zero-width, and line separator characters. It never
+// truncates. The caller enforces its own length limit.
 func collapseWhitespace(raw string) string {
 	var b strings.Builder
 	lastSpace := true
 	for _, r := range raw {
-		if r == '\n' || r == '\r' || r == '\t' {
+		if r == '\n' || r == '\r' || r == '	' {
 			r = ' '
 		}
-		if unicode.IsControl(r) {
+		if !unicode.IsPrint(r) {
 			continue
 		}
 		if r == ' ' && lastSpace {

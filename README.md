@@ -418,7 +418,7 @@ bao write auth/approval/login \
 Limits: at most 8 claims.
 Each key matches `^[a-z0-9_]{1,32}$`.
 Each value is at most 512 bytes.
-Values must not contain control characters.
+Values must contain only printable characters.
 A bad claims map fails before any notification.
 The prompt and review page show each claim.
 The webhook body carries a `claims` object.

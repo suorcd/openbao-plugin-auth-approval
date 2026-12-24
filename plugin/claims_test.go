@@ -25,6 +25,10 @@ func TestClaimValidationRejectsBadMaps(t *testing.T) {
 		"long key":      {strings.Repeat("k", 33): "v"},
 		"long value":    {"target": strings.Repeat("v", 513)},
 		"control value": {"target": "web01\ninjected"},
+		"bidi override": {"target": "web01\u202e"},
+		"bidi isolate":  {"target": "\u2066web01\u2069"},
+		"zero width":    {"target": "web\u200b01"},
+		"line sep":      {"target": "web01\u2028Policy: readonly"},
 		"empty value":   {"target": ""},
 		"non-string":    {"target": 42},
 	}

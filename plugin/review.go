@@ -105,13 +105,13 @@ var reviewTemplate = template.Must(template.New("review").Parse(`<!DOCTYPE html>
 </div>
 {{if .Claims}}<div class="card">
 <h2>Structured claims</h2>
-{{range .Claims}}<p class="mono">{{.Key}} = {{.Value}}</p>{{end}}
+{{range .Claims}}<p class="mono"><bdi>{{.Key}}</bdi> = <bdi>{{.Value}}</bdi></p>{{end}}
 </div>{{end}}
 <div class="card unverified">
 <h2>Unverified caller text</h2>
 <p>The caller chose these values. Treat them as a claim.</p>
-{{if not .Enrolled}}<p>Agent (self-reported): {{.CallerAgent}}</p>{{end}}
-<p>Reason (self-reported): {{.Reason}}</p>
+{{if not .Enrolled}}<p>Agent (self-reported): <bdi>{{.CallerAgent}}</bdi></p>{{end}}
+<p>Reason (self-reported): <bdi>{{.Reason}}</bdi></p>
 </div>
 <form method="post" action="{{.CallbackURL}}">
 <input type="hidden" name="request_id" value="{{.RequestID}}">

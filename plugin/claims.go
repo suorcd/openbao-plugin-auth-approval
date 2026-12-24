@@ -19,8 +19,9 @@ const (
 
 // parseClaims validates the claims map from a login request.
 // It bounds count, key format, and value size. It rejects
-// control characters and empty values. A bad map fails
-// before any notification.
+// non-printable characters and empty values. That includes
+// control, bidi, zero-width, and line separator characters.
+// A bad map fails before any notification.
 func parseClaims(raw map[string]interface{}) (map[string]string, error) {
 	if len(raw) > maxClaims {
 		return nil, fmt.Errorf("claims must have at most %d keys", maxClaims)
@@ -42,9 +43,9 @@ func parseClaims(raw map[string]interface{}) (map[string]string, error) {
 				"claim %q must be at most %d bytes", key, maxClaimValue)
 		}
 		for _, r := range str {
-			if unicode.IsControl(r) {
+			if !unicode.IsPrint(r) {
 				return nil, fmt.Errorf(
-					"claim %q must not contain control characters", key)
+					"claim %q must contain only printable characters", key)
 			}
 		}
 		claims[key] = str
