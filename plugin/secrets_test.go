@@ -245,3 +245,57 @@ func TestPrivateCAClientAndDigestRebuild(t *testing.T) {
 		t.Fatal("cached client survived Clean")
 	}
 }
+
+// TestURLChangeClearsStoredSecret covers M2.
+// A config write that changes only the notifier URL must
+// not send the stored secret to the new URL.
+func TestURLChangeClearsStoredSecret(t *testing.T) {
+	b, s := testBackend(t)
+	writeConfig(t, b, s, map[string]interface{}{
+		"notifier_type": "webhook",
+		"notifier_config": map[string]interface{}{
+			"webhook_url":   "https://old.example/hook",
+			"webhook_token": "wh_old_secret",
+		},
+	})
+	writeConfig(t, b, s, map[string]interface{}{
+		"notifier_config": map[string]interface{}{
+			"webhook_url": "https://new.example/hook",
+		},
+	})
+	cfg, err := b.loadConfig(context.Background(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := cfg.NotifierConfig["webhook_token"]; exists {
+		t.Fatal("stored webhook_token survived a webhook_url change")
+	}
+	// A write with the same URL keeps the secret.
+	writeConfig(t, b, s, map[string]interface{}{
+		"notifier_config": map[string]interface{}{"webhook_token": "wh_second"},
+	})
+	writeConfig(t, b, s, map[string]interface{}{
+		"notifier_config": map[string]interface{}{"webhook_url": "https://new.example/hook"},
+	})
+	cfg, err = b.loadConfig(context.Background(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.NotifierConfig["webhook_token"] != "wh_second" {
+		t.Fatalf("same URL cleared the secret: %#v", cfg.NotifierConfig["webhook_token"])
+	}
+	// A URL change with a new secret in the same write keeps it.
+	writeConfig(t, b, s, map[string]interface{}{
+		"notifier_config": map[string]interface{}{
+			"webhook_url":   "https://third.example/hook",
+			"webhook_token": "wh_third",
+		},
+	})
+	cfg, err = b.loadConfig(context.Background(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.NotifierConfig["webhook_token"] != "wh_third" {
+		t.Fatalf("same-write secret lost: %#v", cfg.NotifierConfig["webhook_token"])
+	}
+}

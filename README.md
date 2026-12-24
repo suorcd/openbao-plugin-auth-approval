@@ -184,6 +184,8 @@ A provider switch is the one exception.
 A write that changes `notifier_type` drops all old provider settings.
 Old keys and old secrets do not stay in storage.
 Supply the full new provider settings in the same write.
+A write that changes a notifier URL drops the stored secrets for that notifier.
+Supply the new secret in the same write, or after it.
 `timeout_seconds` accepts an integer number of seconds.
 It also accepts a duration string, for example `"2m"`.
 `token_ttl` accepts the same two forms.
