@@ -370,6 +370,8 @@ type pollResult struct {
 	enrolledName      string
 	enrolledTokenHash string
 	scopeName         string
+	sourceAddr        string
+	expiredNow        bool
 	found             bool
 	tokenOK           bool
 }
@@ -391,7 +393,11 @@ func (s *pendingStore) collectPoll(id, token string) pollResult {
 	if state == "pending" && !entry.expiresAt.IsZero() &&
 		time.Now().After(entry.expiresAt) {
 		delete(s.entries, id)
-		return pollResult{state: "expired", found: true, tokenOK: true}
+		entry.signalDone()
+		return pollResult{
+			state: "expired", found: true, tokenOK: true,
+			expiredNow: true, sourceAddr: entry.request.Verified.RemoteAddr,
+		}
 	}
 	result := pollResult{
 		state: state, found: true, tokenOK: true,
