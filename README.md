@@ -7,6 +7,8 @@ Approval issues a short-lived token with mount policies.
 Denial and timeout issue no token.
 
 Read [SECURITY.md](SECURITY.md) before you deploy it.
+Read the [LLM wiki](docs/llm-wiki/README.md) for compact architecture context.
+See the [Mermaid JS diagrams](docs/llm-wiki/diagrams.md) for the current flows.
 The alpha release has clear limits.
 The first release is v0.0.1-alpha.0.
 Without enrollment, `agent_id` is self-asserted.

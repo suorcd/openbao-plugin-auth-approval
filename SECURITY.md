@@ -3,6 +3,8 @@
 Read this file before you deploy this plugin.
 It states what the plugin protects.
 It states what the plugin does not protect.
+Read the [LLM wiki diagrams](docs/llm-wiki/diagrams.md) for the data flows.
+Read the [LLM wiki security page](docs/llm-wiki/security.md) for the controls.
 
 ## Terms
 
