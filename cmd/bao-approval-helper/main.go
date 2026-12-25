@@ -652,6 +652,25 @@ func makeSSHKeypair() (dir, keyPath, publicKey string, cleanup func(), err error
 	return dir, keyPath, publicKey, cleanup, nil
 }
 
+// sshCommandClaim turns the ssh arguments into one claim value.
+// An empty argument list names an interactive session.
+func sshCommandClaim(rest []string) (string, error) {
+	if len(rest) == 0 {
+		return "interactive shell", nil
+	}
+	command := strings.Join(rest, " ")
+	if strings.TrimSpace(command) == "" {
+		return "", errors.New("ssh remote command must not be empty")
+	}
+	if len(command) > 512 {
+		return "", errors.New("ssh remote command is too long for a claim")
+	}
+	if !isPlainASCII(command) {
+		return "", errors.New("ssh remote command may contain only printable ASCII")
+	}
+	return command, nil
+}
+
 // runSSH signs one ephemeral key after approval, runs
 // ssh as a child, then wipes the key material. The
 // helper signs, so command binding holds here. A token
@@ -661,6 +680,10 @@ func runSSH(cfg *config, c *client, principal, target string, rest []string) err
 		return err
 	}
 	if err := validateSSHTarget(target); err != nil {
+		return err
+	}
+	command, err := sshCommandClaim(rest)
+	if err != nil {
 		return err
 	}
 	_, keyPath, publicKey, cleanup, err := makeSSHKeypair()
@@ -680,8 +703,10 @@ func runSSH(cfg *config, c *client, principal, target string, rest []string) err
 		role = "agent"
 	}
 	token, err := c.login(scope, map[string]string{
-		"target":    target,
-		"principal": principal,
+		"target":          target,
+		"principal":       principal,
+		"command":         command,
+		"target_enforced": "false",
 	}, "ssh to "+target+" as "+principal)
 	if err != nil {
 		return err

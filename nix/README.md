@@ -223,7 +223,11 @@ bao-approval-helper ssh -principal agent web01
 
 The helper makes one ed25519 keypair in tmpfs.
 It validates the principal and the target first.
-Approval claims carry the principal and target host.
+Approval claims carry the principal, target host, and command.
+An empty command claim names `interactive shell`.
+The prompt shows `target_enforced = false` for the target claim.
+The target claim is not enforced.
+The certificate works on each host that trusts the CA.
 The helper signs the key through the SSH engine.
 The private key file has mode 0600.
 The certificate file also has mode 0600.
@@ -248,7 +252,8 @@ Example: `{"permit-pty": ""}` as the extensions map.
 SSH roles cannot constrain a force-command value.
 A bare token holder could sign a different
 force-command after a human approves a login.
-The prompt shows the principal and target claims.
+The prompt shows the principal, target, and command claims.
+It also shows that the target claim is not enforced.
 The SSH role must limit principals and lifetime.
 Do not grant the agent identity any wider scope.
 
