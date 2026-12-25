@@ -221,6 +221,7 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		return logical.ErrorResponse(
 			"requested_ttl must not be negative"), nil
 	}
+	entry.requestedTTL = requestedTTL
 	var scope *scopeProfile
 	tokenTTL := cfg.tokenTTL()
 	maxTTL := cfg.tokenTTL()
@@ -407,8 +408,7 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		// changed in the wait. Recompute the permitted
 		// policies and stop the mint on a mismatch.
 		if err := b.recheckIssuance(ctx, req.Storage,
-			entry.enrolledName, entry.enrolledTokenHash,
-			entry.scopeName, authTemplate.Policies); err != nil {
+			entry, authTemplate); err != nil {
 			return logical.ErrorResponse(err.Error()), nil
 		}
 		return &logical.Response{Auth: applyDecision(authTemplate, dec)}, nil
@@ -686,8 +686,7 @@ func (b *backend) handlePoll(ctx context.Context, req *logical.Request, d *frame
 		// rotation, or policy change. Recheck before
 		// the mint.
 		if err := b.recheckIssuance(ctx, req.Storage,
-			result.enrolledName, result.enrolledTokenHash,
-			result.scopeName, result.auth.Policies); err != nil {
+			result.entry, result.auth); err != nil {
 			return logical.ErrorResponse(err.Error()), nil
 		}
 		resp.Auth = result.auth
@@ -695,12 +694,16 @@ func (b *backend) handlePoll(ctx context.Context, req *logical.Request, d *frame
 	return resp, nil
 }
 
-// recheckIssuance reloads the policy sources at issuance.
+// recheckIssuance reloads the token controls at issuance.
 // The agent record must exist, stay enabled, and keep the
 // token hash from login time. Each approved policy must
 // stay in the set that the mount, agent, or scope permits
-// now. An empty name means the login had no enrolled agent.
-func (b *backend) recheckIssuance(ctx context.Context, s logical.Storage, name, tokenHash, scopeName string, approved []string) error {
+// now. The lifetime, use limit, default policy option,
+// source binding, and enrollment controls must stay equal.
+func (b *backend) recheckIssuance(ctx context.Context, s logical.Storage, entry *pendingEntry, approved *logical.Auth) error {
+	if entry == nil || approved == nil {
+		return errors.New("issuance state is missing: token refused")
+	}
 	cfg, err := b.loadConfig(ctx, s)
 	if err != nil {
 		return err
@@ -709,24 +712,25 @@ func (b *backend) recheckIssuance(ctx context.Context, s logical.Storage, name, 
 		return errors.New(
 			"approval mount is no longer configured: token refused")
 	}
-	permitted := cfg.TokenPolicies
-	if name != "" {
-		agent, err := b.loadAgent(ctx, s, name)
+	var agent *enrolledAgent
+	var scope *scopeProfile
+	if entry.enrolledName != "" {
+		agent, err = b.loadAgent(ctx, s, entry.enrolledName)
 		if err != nil {
 			return err
 		}
 		if agent == nil || agent.Disabled ||
 			subtle.ConstantTimeCompare(
-				[]byte(agent.TokenHash), []byte(tokenHash)) != 1 {
+				[]byte(agent.TokenHash), []byte(entry.enrolledTokenHash)) != 1 {
 			return errors.New(
 				"enrolled agent changed since approval: token refused")
 		}
-		if scopeName != "" {
-			if !containsName(agent.AllowedScopes, scopeName) {
+		if entry.scopeName != "" {
+			if !containsName(agent.AllowedScopes, entry.scopeName) {
 				return errors.New(
 					"approved scope changed since approval: token refused")
 			}
-			scope, err := b.loadScope(ctx, s, scopeName)
+			scope, err = b.loadScope(ctx, s, entry.scopeName)
 			if err != nil {
 				return err
 			}
@@ -734,16 +738,66 @@ func (b *backend) recheckIssuance(ctx context.Context, s logical.Storage, name, 
 				return errors.New(
 					"approved scope changed since approval: token refused")
 			}
+		}
+	} else {
+		if cfg.RequireEnrollment {
+			return errors.New(
+				"enrollment is now required: token refused")
+		}
+		enrolled, err := b.enrolledNameFold(ctx, s, entry.request.Caller.AgentID)
+		if err != nil {
+			return err
+		}
+		if enrolled {
+			return errors.New(
+				"agent name is now enrolled: token refused")
+		}
+	}
+	permitted := cfg.TokenPolicies
+	tokenTTL := cfg.tokenTTL()
+	maxTTL := cfg.tokenTTL()
+	numUses := 0
+	noDefaultPolicy := false
+	bindToSource := cfg.BindToSource
+	if entry.requestedTTL > 0 && entry.requestedTTL < tokenTTL {
+		tokenTTL = entry.requestedTTL
+	}
+	if agent != nil {
+		if scope != nil {
 			permitted = scope.Policies
+			tokenTTL = scope.effectiveTTL(entry.requestedTTL)
+			maxTTL = scope.maxTTL()
+			numUses = scope.TokenNumUses
+			noDefaultPolicy = scope.NoDefaultPolicy
+			bindToSource = cfg.BindToSource || scope.BindToSource
+			for _, key := range scope.RequiredClaims {
+				if entry.request.Claims[key] == "" {
+					return errors.New(
+						"approved required claims changed since approval: token refused")
+				}
+			}
 		} else {
 			permitted = agent.AllowedPolicies
 		}
 	}
-	for _, policy := range approved {
+	for _, policy := range approved.Policies {
 		if !containsName(permitted, policy) {
 			return errors.New(
 				"approved policies changed since approval: token refused")
 		}
+	}
+	if approved.TTL != tokenTTL || approved.MaxTTL != maxTTL ||
+		approved.NumUses != numUses {
+		return errors.New(
+			"approved token limits changed since approval: token refused")
+	}
+	if approved.NoDefaultPolicy != noDefaultPolicy {
+		return errors.New(
+			"approved default policy changed since approval: token refused")
+	}
+	if (len(approved.BoundCIDRs) > 0) != bindToSource {
+		return errors.New(
+			"approved source binding changed since approval: token refused")
 	}
 	return nil
 }

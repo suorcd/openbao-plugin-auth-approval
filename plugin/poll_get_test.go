@@ -23,7 +23,10 @@ func TestPollRefusesReadOperation(t *testing.T) {
 		id: "req-1", async: true, state: "approved", decided: true,
 		secret: secret, decision: make(chan decision, 1),
 		outcome:      decision{approved: true},
-		authTemplate: &logical.Auth{Policies: []string{"readonly"}},
+		authTemplate: &logical.Auth{
+			Policies: []string{"readonly"},
+			TTL:      5 * time.Minute, MaxTTL: 5 * time.Minute,
+		},
 		expiresAt:    time.Now().Add(time.Minute),
 	}
 	b.pending.entries[entry.id] = entry

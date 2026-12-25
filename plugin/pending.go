@@ -84,6 +84,10 @@ type pendingEntry struct {
 	// Issuance recomputes the allowed policies for it.
 	scopeName string
 
+	// requestedTTL is the caller lifetime request.
+	// Issuance recomputes the effective lifetime from it.
+	requestedTTL time.Duration
+
 	// secret is the per-request capability secret.
 	// It never leaves this process in raw form.
 	// Derived tokens go in callback and review URLs.
@@ -365,15 +369,13 @@ func (s *pendingStore) setOutcome(id, state string, dec decision) {
 // enrolled fields let the caller recheck the agent
 // record before it mints the queued token.
 type pollResult struct {
-	state             string
-	auth              *logical.Auth
-	enrolledName      string
-	enrolledTokenHash string
-	scopeName         string
-	sourceAddr        string
-	expiredNow        bool
-	found             bool
-	tokenOK           bool
+	state      string
+	auth       *logical.Auth
+	entry      *pendingEntry
+	sourceAddr string
+	expiredNow bool
+	found      bool
+	tokenOK    bool
 }
 
 func (s *pendingStore) collectPoll(id, token string) pollResult {
@@ -401,9 +403,7 @@ func (s *pendingStore) collectPoll(id, token string) pollResult {
 	}
 	result := pollResult{
 		state: state, found: true, tokenOK: true,
-		enrolledName:      entry.enrolledName,
-		enrolledTokenHash: entry.enrolledTokenHash,
-		scopeName:         entry.scopeName,
+		entry: entry,
 	}
 	if state == "pending" {
 		return result
