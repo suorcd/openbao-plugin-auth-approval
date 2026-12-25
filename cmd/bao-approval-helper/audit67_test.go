@@ -23,6 +23,26 @@ func TestPrivCommandClaimQuotesWhitespaceArgs(t *testing.T) {
 	}
 }
 
+func TestPrivCommandClaimEscapesInvisibleUnicode(t *testing.T) {
+	cmd, _, err := privCommandClaim("/bin/echo", []string{"echo", "safe\u202e"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsRune(cmd, '\u202e') {
+		t.Fatalf("claim holds raw bidi override: %q", cmd)
+	}
+	if !strings.Contains(cmd, `\u202e`) {
+		t.Fatalf("claim lacks escaped bidi override: %q", cmd)
+	}
+	plain, _, err := privCommandClaim("/bin/echo", []string{"echo", "safe"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plain, "echo safe") {
+		t.Fatalf("plain claim changed: %q", plain)
+	}
+}
+
 func TestArgv0SymlinkMustBeRootOwned(t *testing.T) {
 	dir := t.TempDir()
 	link := filepath.Join(dir, "reboot")

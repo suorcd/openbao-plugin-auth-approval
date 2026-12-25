@@ -43,6 +43,39 @@ func TestSanitizeReasonSingleLine(t *testing.T) {
 	}
 }
 
+func TestSanitizeReasonRemovesInvisibleCharacters(t *testing.T) {
+	raw := "deploy\u202e config\u200b\u2028 now\u2066"
+	got := sanitizeReason(raw)
+	for _, r := range []rune{'\u202e', '\u200b', '\u2028', '\u2066'} {
+		if strings.ContainsRune(got, r) {
+			t.Fatalf("sanitizeReason kept %U: %q", r, got)
+		}
+	}
+	if got != "deploy config now" {
+		t.Fatalf("sanitizeReason = %q, want %q", got, "deploy config now")
+	}
+}
+
+func TestSanitizeReasonRemovesInvisibleGlyphCharacters(t *testing.T) {
+	raw := "deploy\u3164\u2800\u034f\u115f\uFE0F now"
+	got := sanitizeReason(raw)
+	for _, r := range []rune{'\u3164', '\u2800', '\u034f', '\u115f', '\ufe0f'} {
+		if strings.ContainsRune(got, r) {
+			t.Fatalf("sanitizeReason kept %U: %q", r, got)
+		}
+	}
+	if got != "deploy now" {
+		t.Fatalf("sanitizeReason = %q, want %q", got, "deploy now")
+	}
+}
+
+func TestSanitizeReasonKeepsUnicodeSpacesAsSeparators(t *testing.T) {
+	got := sanitizeReason("deploy\u00a0prod\u3000now")
+	if got != "deploy prod now" {
+		t.Fatalf("sanitizeReason = %q, want %q", got, "deploy prod now")
+	}
+}
+
 func TestSanitizeReasonLengthLimit(t *testing.T) {
 	got := sanitizeReason(strings.Repeat("x", 1000))
 	if len([]rune(got)) != maxReasonLength {

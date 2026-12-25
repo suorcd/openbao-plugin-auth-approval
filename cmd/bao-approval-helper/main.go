@@ -387,12 +387,15 @@ func privCommandClaim(exe string, argv []string) (string, string, error) {
 		command += " as " + applet
 	}
 	if len(argv) > 1 {
-		// Quote args with whitespace or quotes. The
-		// approver must see exact argument boundaries.
+		// Quote args with whitespace, quotes, or
+		// non-ASCII bytes. The approver must see exact
+		// argument boundaries. Hidden Unicode must not
+		// change the command text.
 		quoted := make([]string, len(argv)-1)
 		for i, arg := range argv[1:] {
-			if arg == "" || strings.ContainsAny(arg, " \t\"'$\\") {
-				quoted[i] = strconv.Quote(arg)
+			if arg == "" || !isPlainASCII(arg) ||
+				strings.ContainsAny(arg, " 	\"'$\\") {
+				quoted[i] = strconv.QuoteToASCII(arg)
 			} else {
 				quoted[i] = arg
 			}
@@ -400,6 +403,16 @@ func privCommandClaim(exe string, argv []string) (string, string, error) {
 		command += " " + strings.Join(quoted, " ")
 	}
 	return command, applet, nil
+}
+
+// isPlainASCII reports whether s is only printable ASCII.
+func isPlainASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 // splitSubcommand finds the subcommand name in args.

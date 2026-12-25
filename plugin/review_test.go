@@ -168,3 +168,42 @@ func TestRequireReviewDisablesDirectActions(t *testing.T) {
 		t.Fatal("login did not return")
 	}
 }
+
+// TestReviewPageWrapsCallerTextInBDI covers H2.
+// Invisible Unicode in caller text must not reorder
+// or split the lines that the approver reads.
+func TestReviewPageWrapsCallerTextInBDI(t *testing.T) {
+	b, s := testBackend(t)
+	fake := registerRecording(t, "fake-bdi")
+	configureFake(t, b, s, "fake-bdi", 30)
+	out := startLoginData(b, s, map[string]interface{}{
+		"agent_id": "agent-1", "reason": "ship it",
+		"claims": map[string]interface{}{"target": "web01"},
+	})
+	req := waitCalled(t, fake)
+	parsed, err := url.Parse(req.ReviewURL)
+	if err != nil {
+		t.Fatalf("parse review URL: %v", err)
+	}
+	resp := reviewGET(t, b, s, req.RequestID, parsed.Query().Get("view_token"))
+	if resp.Data[logical.HTTPStatusCode] != 200 {
+		t.Fatalf("review status = %v", resp.Data[logical.HTTPStatusCode])
+	}
+	body := string(resp.Data[logical.HTTPRawBody].([]byte))
+	for _, want := range []string{
+		"<bdi>web01</bdi>", "<bdi>ship it</bdi>", "<bdi>agent-1</bdi>",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("review page lacks %q:\n%s", want, body)
+		}
+	}
+	// Finish the login so the test ends clean.
+	handle(t, b, s, logical.UpdateOperation, "callback", map[string]interface{}{
+		"request_id": req.RequestID, "action": "deny",
+		"action_token": req.DenyBody["action_token"]})
+	select {
+	case <-out:
+	case <-time.After(5 * time.Second):
+		t.Fatal("login did not return")
+	}
+}
