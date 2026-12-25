@@ -24,7 +24,7 @@ import (
 //     It never puts the token in the JSON body.
 func init() {
 	err := RegisterNotifierWithSecrets("webhook", newWebhookNotifier,
-		[]string{"webhook_token"})
+		[]string{"webhook_token", "webhook_url"})
 	if err != nil {
 		panic(err)
 	}

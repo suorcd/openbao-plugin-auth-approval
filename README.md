@@ -205,7 +205,7 @@ Provider keys for webhook:
 
 | Key | Meaning |
 | --- | --- |
-| `webhook_url` | Endpoint URL. Required. |
+| `webhook_url` | Endpoint URL. Required. Secret: reads return `webhook_url_set`. |
 | `webhook_token` | Bearer token. Secret. Optional. |
 
 ## Log in

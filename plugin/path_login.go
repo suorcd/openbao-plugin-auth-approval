@@ -351,8 +351,9 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	}
 	if err := notifier.Send(ctx, approvalReq); err != nil {
 		b.pending.remove(requestID)
-		return logical.ErrorResponse(
-			fmt.Sprintf("send approval request: %v", err)), nil
+		b.Logger().Error("send approval request failed",
+			"request_id", requestID, "error", err.Error())
+		return logical.ErrorResponse("send approval request failed"), nil
 	}
 	if d.Get("async").(bool) {
 		// The entry stays in the bounded store. A watcher
