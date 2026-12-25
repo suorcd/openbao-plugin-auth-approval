@@ -14,7 +14,7 @@ func TestExpiredHandleReleasesConcurrencySlot(t *testing.T) {
 	base := time.Now()
 	srv.now = func() time.Time { return base }
 	res := toolCall(t, srv, "cred-a", "request_approval", map[string]interface{}{
-		"scope": "read", "reason": "first",
+		"scope": "read", "reason": "first", "path": "secret/data/app",
 	})
 	if res["isError"] == true {
 		t.Fatalf("first request refused: %v", res)
@@ -22,7 +22,7 @@ func TestExpiredHandleReleasesConcurrencySlot(t *testing.T) {
 	handle := structured(t, res)["handle"].(string)
 	// The cap of 1 refuses a second request while the first is live.
 	res = toolCall(t, srv, "cred-a", "request_approval", map[string]interface{}{
-		"scope": "read", "reason": "second",
+		"scope": "read", "reason": "second", "path": "secret/data/app",
 	})
 	if res["isError"] != true {
 		t.Fatalf("second request accepted over cap: %v", res)
@@ -30,7 +30,7 @@ func TestExpiredHandleReleasesConcurrencySlot(t *testing.T) {
 	// Past the approval timeout (45s) plus the 5 minute grace the slot is free.
 	base = base.Add(45*time.Second + 6*time.Minute)
 	res = toolCall(t, srv, "cred-a", "request_approval", map[string]interface{}{
-		"scope": "read", "reason": "third",
+		"scope": "read", "reason": "third", "path": "secret/data/app",
 	})
 	if res["isError"] == true {
 		t.Fatalf("request after handle expiry refused: %v", res)

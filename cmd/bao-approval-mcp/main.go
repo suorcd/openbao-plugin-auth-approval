@@ -189,6 +189,7 @@ func (a *agent) pathAllowed(scope, path string) bool {
 type handleEntry struct {
 	agent     string
 	scope     string
+	path      string
 	requestID string
 	pollToken string
 	status    string
@@ -467,6 +468,15 @@ func (s *server) toolRequestApproval(a *agent, args map[string]interface{}) (map
 		s.auditLog("request_refused", a, scope, "", "scope_not_allowed")
 		return nil, errors.New("scope is not allowed for this agent")
 	}
+	path, _ := args["path"].(string)
+	if !pathRe.MatchString(path) || strings.Contains(path, "..") ||
+		strings.HasPrefix(path, "/") {
+		return nil, errors.New("path is required and must be a plain secret path")
+	}
+	if !a.pathAllowed(scope, path) {
+		s.auditLog("request_refused", a, scope, "", "path_not_allowed")
+		return nil, errors.New("path is not allowed for this agent")
+	}
 	if len(reason) > 256 {
 		return nil, errors.New("reason is too long")
 	}
@@ -476,6 +486,9 @@ func (s *server) toolRequestApproval(a *agent, args map[string]interface{}) (map
 			return nil, errors.New("too many claims")
 		}
 		for k, v := range raw {
+			if k == "path" {
+				continue
+			}
 			sv, ok := v.(string)
 			if !ok || len(sv) > 512 {
 				return nil, errors.New("claims must be short strings")
@@ -483,6 +496,10 @@ func (s *server) toolRequestApproval(a *agent, args map[string]interface{}) (map
 			claims[k] = sv
 		}
 	}
+	if len(claims) >= 8 {
+		return nil, errors.New("too many claims")
+	}
+	claims["path"] = path
 	if !a.allow(s.now()) {
 		s.auditLog("request_refused", a, scope, "", "rate_limited")
 		return nil, errors.New("rate limit: try again later")
@@ -500,9 +517,7 @@ func (s *server) toolRequestApproval(a *agent, args map[string]interface{}) (map
 		"agent_id":    a.cfg.Name,
 		"agent_token": strings.TrimSpace(string(tokenRaw)),
 		"reason":      reason, "scope": scope, "async": true,
-	}
-	if len(claims) > 0 {
-		body["claims"] = claims
+		"claims": claims,
 	}
 	if ttl, ok := args["requested_ttl_seconds"].(float64); ok && ttl > 0 {
 		body["requested_ttl"] = int(ttl)
@@ -548,9 +563,9 @@ func (s *server) toolRequestApproval(a *agent, args map[string]interface{}) (map
 		return nil, errors.New("proxy handle store is full")
 	}
 	s.handles[handle] = &handleEntry{
-		agent: a.cfg.Name, scope: scope, requestID: requestID,
-		pollToken: pollToken, status: "pending", created: s.now(),
-		expiresAt: expiresAt,
+		agent: a.cfg.Name, scope: scope, path: path,
+		requestID: requestID, pollToken: pollToken,
+		status: "pending", created: s.now(), expiresAt: expiresAt,
 	}
 	s.mu.Unlock()
 	s.auditLog("request", a, scope, handle, "pending")
@@ -615,8 +630,8 @@ func (s *server) toolPollApproval(a *agent, args map[string]interface{}) (map[st
 
 // toolReadSecret spends the approved token inside the
 // proxy. It returns secret data only, never the token.
-// The path must be under an allowed prefix of the
-// approved scope.
+// The path must match the approved path and be under an
+// allowed prefix of the approved scope.
 func (s *server) toolReadSecret(a *agent, args map[string]interface{}) (map[string]interface{}, error) {
 	handle, _ := args["handle"].(string)
 	path, _ := args["path"].(string)
@@ -627,6 +642,10 @@ func (s *server) toolReadSecret(a *agent, args map[string]interface{}) (map[stri
 	e, err := s.lookupHandle(a, handle)
 	if err != nil {
 		return nil, err
+	}
+	if path != e.path {
+		s.auditLog("read_secret_refused", a, e.scope, handle, "path_not_approved")
+		return nil, errors.New("path does not match the approved request")
 	}
 	if !a.pathAllowed(e.scope, path) {
 		s.auditLog("read_secret_refused", a, e.scope, handle, "path_not_allowed")
@@ -652,16 +671,17 @@ func toolDefs() []map[string]interface{} {
 	return []map[string]interface{}{
 		{
 			"name":        "request_approval",
-			"description": "Request human approval for one scope. Returns a handle. Poll the handle for the decision.",
+			"description": "Request human approval for one scope and one secret path. Returns a handle. Poll the handle for the decision.",
 			"inputSchema": map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
 					"scope":                 str,
+					"path":                  str,
 					"reason":                str,
 					"claims":                map[string]interface{}{"type": "object"},
 					"requested_ttl_seconds": map[string]interface{}{"type": "number"},
 				},
-				"required": []string{"scope", "reason"},
+				"required": []string{"scope", "path", "reason"},
 			},
 		},
 		{
@@ -675,7 +695,7 @@ func toolDefs() []map[string]interface{} {
 		},
 		{
 			"name":        "read_secret",
-			"description": "Read one secret path in the allowed paths for the approved scope. The token stays in the proxy.",
+			"description": "Read the one approved secret path for the handle. The token stays in the proxy.",
 			"inputSchema": map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
