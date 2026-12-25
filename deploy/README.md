@@ -16,12 +16,15 @@ OpenBao also stays on the mesh only.
 ## Tools
 
 - `request_approval` starts one approval request.
-  Give a scope, a reason, and optional claims.
+  Give a scope, a secret path, a reason, and optional claims.
+  The proxy adds the path as a claim for the approver.
+  The path must be under an allowed prefix of the scope.
   It returns a handle and a pending status.
 - `poll_approval` polls one handle.
   Status is pending, approved, denied, or expired.
 - `read_secret` reads one secret path.
-  Give an approved handle and the path.
+  Give an approved handle and the same path.
+  The path must match the approved path for that handle.
   The path must be under an allowed prefix of the scope.
   It returns secret data only.
 

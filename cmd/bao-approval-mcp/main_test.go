@@ -179,6 +179,7 @@ func TestApprovalFlowTokenNeverReturned(t *testing.T) {
 	srv, audit := testServer(t)
 	res := toolCall(t, srv, "cred-a", "request_approval", map[string]interface{}{
 		"scope": "read", "reason": "read app secret",
+		"path":   "secret/data/app",
 		"claims": map[string]interface{}{"target": "app"},
 	})
 	sc := structured(t, res)
@@ -212,13 +213,13 @@ func TestCrossAgentIsolation(t *testing.T) {
 	srv, _ := testServer(t)
 	// Scope not granted to bot-a.
 	res := toolCall(t, srv, "cred-a", "request_approval", map[string]interface{}{
-		"scope": "deploy", "reason": "x",
+		"scope": "deploy", "reason": "x", "path": "secret/data/deploy",
 	})
 	if res["isError"] != true {
 		t.Fatalf("scope escalation allowed: %v", res)
 	}
 	res = toolCall(t, srv, "cred-a", "request_approval", map[string]interface{}{
-		"scope": "read", "reason": "x",
+		"scope": "read", "reason": "x", "path": "secret/data/app",
 	})
 	handle := structured(t, res)["handle"].(string)
 	// bot-b cannot poll or read bot-a handle.
@@ -234,6 +235,7 @@ func TestCrossAgentIsolation(t *testing.T) {
 	// as bot-a still gets bot-b scopes only.
 	res = toolCall(t, srv, "cred-b", "request_approval", map[string]interface{}{
 		"scope": "read", "reason": "x", "agent_id": "bot-a",
+		"path": "secret/data/app",
 	})
 	if res["isError"] != true {
 		t.Fatalf("asserted identity accepted: %v", res)
@@ -246,14 +248,14 @@ func TestRateAndConcurrencyLimits(t *testing.T) {
 	srv.agents["bot-a"].cfg.MaxConcurrent = 10
 	for i := 0; i < 2; i++ {
 		res := toolCall(t, srv, "cred-a", "request_approval", map[string]interface{}{
-			"scope": "read", "reason": "x",
+			"scope": "read", "reason": "x", "path": "secret/data/app",
 		})
 		if res["isError"] == true {
 			t.Fatalf("request %d refused early: %v", i, res)
 		}
 	}
 	res := toolCall(t, srv, "cred-a", "request_approval", map[string]interface{}{
-		"scope": "read", "reason": "x",
+		"scope": "read", "reason": "x", "path": "secret/data/app",
 	})
 	if res["isError"] != true {
 		t.Fatalf("rate limit not enforced: %v", res)
@@ -267,16 +269,16 @@ func TestConcurrentAgentsRaceClean(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			cred, scope := "cred-a", "read"
+			cred, scope, path := "cred-a", "read", "secret/data/app"
 			if i%2 == 1 {
-				cred, scope = "cred-b", "deploy"
+				cred, scope, path = "cred-b", "deploy", "secret/data/deploy"
 			}
 			body, _ := json.Marshal(map[string]interface{}{
 				"jsonrpc": "2.0", "id": i, "method": "tools/call",
 				"params": map[string]interface{}{
 					"name": "request_approval",
 					"arguments": map[string]interface{}{
-						"scope": scope, "reason": "x",
+						"scope": scope, "reason": "x", "path": path,
 					},
 				},
 			})

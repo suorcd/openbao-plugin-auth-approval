@@ -12,6 +12,7 @@ func TestReadSecretRefusesPathOutsideAllowlist(t *testing.T) {
 	srv, _ := testServer(t)
 	res := toolCall(t, srv, "cred-a", "request_approval", map[string]interface{}{
 		"scope": "read", "reason": "read app secret",
+		"path":  "secret/data/app",
 	})
 	handle := structured(t, res)["handle"].(string)
 	res = toolCall(t, srv, "cred-a", "poll_approval", map[string]interface{}{
@@ -48,25 +49,15 @@ func TestReadSecretRefusesPathOutsideAllowlist(t *testing.T) {
 }
 
 // TestReadSecretRefusesScopeWithoutAllowedPaths covers H1.
-// A scope with no allowed paths refuses every read.
+// A scope with no allowed paths refuses every request.
 func TestReadSecretRefusesScopeWithoutAllowedPaths(t *testing.T) {
 	srv, _ := testServer(t)
 	srv.agents["bot-b"].cfg.AllowedPaths = nil
 	res := toolCall(t, srv, "cred-b", "request_approval", map[string]interface{}{
-		"scope": "deploy", "reason": "x",
-	})
-	handle := structured(t, res)["handle"].(string)
-	res = toolCall(t, srv, "cred-b", "poll_approval", map[string]interface{}{
-		"handle": handle,
-	})
-	if structured(t, res)["status"] != "approved" {
-		t.Fatalf("poll: %v", res)
-	}
-	res = toolCall(t, srv, "cred-b", "read_secret", map[string]interface{}{
-		"handle": handle, "path": "secret/data/deploy",
+		"scope": "deploy", "reason": "x", "path": "secret/data/deploy",
 	})
 	if res["isError"] != true {
-		t.Fatalf("read without allowed paths was allowed: %v", res)
+		t.Fatalf("request without allowed paths was allowed: %v", res)
 	}
 }
 
