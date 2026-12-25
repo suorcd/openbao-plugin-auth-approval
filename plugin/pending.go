@@ -5,10 +5,21 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"github.com/openbao/openbao/sdk/v2/logical"
 	"sync"
 	"time"
+
+	"github.com/openbao/openbao/sdk/v2/logical"
 )
+
+// signalDone wakes the watcher of this entry. It is safe to
+// call more than one time.
+func (e *pendingEntry) signalDone() {
+	e.doneOnce.Do(func() {
+		if e.done != nil {
+			close(e.done)
+		}
+	})
+}
 
 // pendingEntry is one login request that waits for a decision.
 // The decision channel has a buffer of one.
@@ -40,6 +51,11 @@ type pendingEntry struct {
 
 	// expiresAt bounds the pending lifetime.
 	expiresAt time.Time
+
+	// done closes when the entry leaves the store. A watcher
+	// goroutine stops on it and drops the entry.
+	done     chan struct{}
+	doneOnce sync.Once
 
 	// decided marks a consumed decision. A second
 	// decision for one id can not replay the first.
@@ -136,6 +152,7 @@ func (s *pendingStore) addBounded(entry *pendingEntry, max int) bool {
 			if old.async &&
 				(old.state == "denied" || old.state == "expired") {
 				delete(s.entries, id)
+				old.signalDone()
 				evicted = true
 				break
 			}
@@ -167,8 +184,12 @@ func (s *pendingStore) terminalUncollected() int {
 // remove deletes one entry. It is safe to call more than once.
 func (s *pendingStore) remove(id string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	entry := s.entries[id]
 	delete(s.entries, id)
+	s.mu.Unlock()
+	if entry != nil {
+		entry.signalDone()
+	}
 }
 
 // decideVerified consumes one entry after token verification.
@@ -346,6 +367,7 @@ func (s *pendingStore) collectPoll(id, token string) pollResult {
 		return result
 	}
 	delete(s.entries, id)
+	entry.signalDone()
 	if state == "approved" && entry.authTemplate != nil {
 		result.auth = applyDecision(entry.authTemplate, entry.outcome)
 	}

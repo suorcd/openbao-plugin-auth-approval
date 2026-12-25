@@ -158,6 +158,7 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		id:        requestID,
 		createdAt: time.Now(),
 		decision:  make(chan decision, 1),
+		done:      make(chan struct{}),
 		secret:    secret,
 	}
 	actionToken := entry.actionToken()
@@ -562,6 +563,8 @@ func (b *backend) watchAsync(entry *pendingEntry) {
 		b.pending.expireIfUndecided(entry.id)
 	case <-b.ctx.Done():
 		b.pending.expireIfUndecided(entry.id)
+	case <-entry.done:
+		return
 	}
 	grace := time.NewTimer(pollCollectGrace)
 	defer grace.Stop()
@@ -570,6 +573,7 @@ func (b *backend) watchAsync(entry *pendingEntry) {
 		b.pending.remove(entry.id)
 	case <-b.ctx.Done():
 		b.pending.remove(entry.id)
+	case <-entry.done:
 	}
 }
 
