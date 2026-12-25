@@ -21,6 +21,7 @@ OpenBao also stays on the mesh only.
   The path must be under an allowed prefix of the scope.
   It returns a handle and a pending status.
 - `poll_approval` polls one handle.
+  One poll may be in flight for each handle.
   Status is pending, approved, denied, or expired.
 - `read_secret` reads one secret path.
   Give an approved handle and the same path.
