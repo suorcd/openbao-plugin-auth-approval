@@ -104,8 +104,9 @@ var reviewTemplate = template.Must(template.New("review").Parse(`<!DOCTYPE html>
 <p>Time left to decide: {{.TimeLeft}}</p>
 <p>Request: <span class="mono">{{.RequestID}}</span></p>
 </div>
-{{if .Claims}}<div class="card">
-<h2>Structured claims</h2>
+{{if .Claims}}<div class="card unverified">
+<h2>Structured claims (unverified)</h2>
+<p>The caller supplied these values. Treat them as a claim.</p>
 {{range .Claims}}<p class="mono"><bdi>{{.Key}}</bdi> = <bdi>{{.Value}}</bdi></p>{{end}}
 </div>{{end}}
 <div class="card unverified">
