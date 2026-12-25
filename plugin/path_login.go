@@ -329,6 +329,9 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		entry.enrolledName = agent.Name
 		entry.enrolledTokenHash = agent.TokenHash
 	}
+	if scope != nil {
+		entry.scopeName = scope.Name
+	}
 	entry.state = "pending"
 	notifier, err := b.newNotifier(cfg)
 	if err != nil {
@@ -373,10 +376,12 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		if !dec.approved {
 			return nil, logical.ErrPermissionDenied
 		}
-		// The agent record may have changed in the wait.
-		// A disable, delete, or rotation stops the mint.
-		if err := b.recheckEnrolled(ctx, req.Storage,
-			entry.enrolledName, entry.enrolledTokenHash); err != nil {
+		// The agent record and policy sources may have
+		// changed in the wait. Recompute the permitted
+		// policies and stop the mint on a mismatch.
+		if err := b.recheckIssuance(ctx, req.Storage,
+			entry.enrolledName, entry.enrolledTokenHash,
+			entry.scopeName, authTemplate.Policies); err != nil {
 			return logical.ErrorResponse(err.Error()), nil
 		}
 		return &logical.Response{Auth: applyDecision(authTemplate, dec)}, nil
@@ -614,9 +619,11 @@ func (b *backend) handlePoll(ctx context.Context, req *logical.Request, d *frame
 		"status": result.state}}
 	if result.state == "approved" {
 		// Approval may predate an agent disable, delete,
-		// or rotation. Recheck before the mint.
-		if err := b.recheckEnrolled(ctx, req.Storage,
-			result.enrolledName, result.enrolledTokenHash); err != nil {
+		// rotation, or policy change. Recheck before
+		// the mint.
+		if err := b.recheckIssuance(ctx, req.Storage,
+			result.enrolledName, result.enrolledTokenHash,
+			result.scopeName, result.auth.Policies); err != nil {
 			return logical.ErrorResponse(err.Error()), nil
 		}
 		resp.Auth = result.auth
@@ -624,23 +631,55 @@ func (b *backend) handlePoll(ctx context.Context, req *logical.Request, d *frame
 	return resp, nil
 }
 
-// recheckEnrolled reloads the agent record at issuance.
-// The record must exist, stay enabled, and keep the
-// token hash from login time. An empty name means the
-// login had no enrolled agent. Then there is no check.
-func (b *backend) recheckEnrolled(ctx context.Context, s logical.Storage, name, tokenHash string) error {
-	if name == "" {
-		return nil
-	}
-	agent, err := b.loadAgent(ctx, s, name)
+// recheckIssuance reloads the policy sources at issuance.
+// The agent record must exist, stay enabled, and keep the
+// token hash from login time. Each approved policy must
+// stay in the set that the mount, agent, or scope permits
+// now. An empty name means the login had no enrolled agent.
+func (b *backend) recheckIssuance(ctx context.Context, s logical.Storage, name, tokenHash, scopeName string, approved []string) error {
+	cfg, err := b.loadConfig(ctx, s)
 	if err != nil {
 		return err
 	}
-	if agent == nil || agent.Disabled ||
-		subtle.ConstantTimeCompare(
-			[]byte(agent.TokenHash), []byte(tokenHash)) != 1 {
+	if cfg == nil {
 		return errors.New(
-			"enrolled agent changed since approval: token refused")
+			"approval mount is no longer configured: token refused")
+	}
+	permitted := cfg.TokenPolicies
+	if name != "" {
+		agent, err := b.loadAgent(ctx, s, name)
+		if err != nil {
+			return err
+		}
+		if agent == nil || agent.Disabled ||
+			subtle.ConstantTimeCompare(
+				[]byte(agent.TokenHash), []byte(tokenHash)) != 1 {
+			return errors.New(
+				"enrolled agent changed since approval: token refused")
+		}
+		if scopeName != "" {
+			if !containsName(agent.AllowedScopes, scopeName) {
+				return errors.New(
+					"approved scope changed since approval: token refused")
+			}
+			scope, err := b.loadScope(ctx, s, scopeName)
+			if err != nil {
+				return err
+			}
+			if scope == nil {
+				return errors.New(
+					"approved scope changed since approval: token refused")
+			}
+			permitted = scope.Policies
+		} else {
+			permitted = agent.AllowedPolicies
+		}
+	}
+	for _, policy := range approved {
+		if !containsName(permitted, policy) {
+			return errors.New(
+				"approved policies changed since approval: token refused")
+		}
 	}
 	return nil
 }
