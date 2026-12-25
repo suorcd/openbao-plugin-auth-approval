@@ -266,6 +266,7 @@ func newServer(cfg *config, audit io.Writer) (*server, error) {
 		handles: map[string]*handleEntry{}, now: time.Now,
 	}
 	s.executor = &inProcessExecutor{srv: s}
+	seenCreds := map[[32]byte]string{}
 	for _, ac := range cfg.Agents {
 		if ac.Name == "" || ac.EnrollmentTokenFile == "" {
 			return nil, errors.New("each agent needs name and enrollment_token_file")
@@ -302,6 +303,11 @@ func newServer(cfg *config, audit io.Writer) (*server, error) {
 		default:
 			return nil, fmt.Errorf("agent %q needs credential_sha256 or credential_file", ac.Name)
 		}
+		if other, dup := seenCreds[a.credHash]; dup {
+			return nil, fmt.Errorf(
+				"agents %q and %q share one credential", other, ac.Name)
+		}
+		seenCreds[a.credHash] = ac.Name
 		s.agents[ac.Name] = a
 	}
 	return s, nil
