@@ -75,6 +75,8 @@ The prompt states that identity and group policies also apply.
 A presented token is always checked.
 A bad token never falls back to the self-asserted flow.
 Agent administration needs a root token or sudo capability.
+Agent names that differ only in letter case conflict.
+The plugin refuses the second enrollment.
 The plugin stores only a hash of each enrollment token.
 
 ## One policy list per mount

@@ -199,6 +199,14 @@ func (b *backend) handleAgentWrite(ctx context.Context, req *logical.Request, d 
 	}
 	isNew := agent == nil
 	if isNew {
+		fold, err := b.enrolledNameFold(ctx, req.Storage, name)
+		if err != nil {
+			return nil, err
+		}
+		if fold {
+			return logical.ErrorResponse(
+				"agent name conflicts with an enrolled agent by letter case"), nil
+		}
 		agent = &enrolledAgent{Name: name}
 	}
 	if _, ok := d.Raw["allowed_policies"]; ok {
