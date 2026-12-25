@@ -111,6 +111,14 @@ A valid decision consumes the request one time only.
 A replay of the same body finds no request.
 The token stays out of token metadata and responses.
 
+## Audit logs
+
+The plugin writes one structured log line for each request.
+It writes one line for each decision and each expiry.
+Each line carries the event name and the request id.
+A decision line carries the callback source address.
+The plugin never logs a capability token or a claim value.
+
 ## Pending state lives in memory
 
 Pending requests live in one plugin process.

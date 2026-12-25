@@ -219,6 +219,15 @@ func (b *backend) handlePendingCancel(ctx context.Context, req *logical.Request,
 	if !b.pending.cancel(d.Get("id").(string)) {
 		return logical.ErrorResponse("pending request not found"), nil
 	}
+	sourceAddr := ""
+	if req.Connection != nil {
+		sourceAddr = normalizeRemoteAddr(req.Connection.RemoteAddr)
+	}
+	b.logApprovalEvent("decision",
+		"request_id", d.Get("id").(string),
+		"action", "deny",
+		"source_addr", sourceAddr,
+		"via", "pending_cancel")
 	return &logical.Response{Data: map[string]interface{}{
 		"status": "canceled",
 	}}, nil

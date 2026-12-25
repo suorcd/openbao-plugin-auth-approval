@@ -359,6 +359,14 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 			"request_id", requestID, "error", err.Error())
 		return logical.ErrorResponse("send approval request failed"), nil
 	}
+	b.logApprovalEvent("request",
+		"request_id", requestID,
+		"source_addr", approvalReq.Verified.RemoteAddr,
+		"agent_id", approvalReq.Caller.AgentID,
+		"enrolled", approvalReq.Verified.Enrolled,
+		"scope", approvalReq.Verified.ScopeName,
+		"async", entry.async,
+		"notifier", entry.notifierType)
 	if d.Get("async").(bool) {
 		// The entry stays in the bounded store. A watcher
 		// records the outcome. Poll collects it one time.
@@ -401,12 +409,20 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		// The store lock picks between the timeout and a
 		// decision that arrived at the same time.
 		if b.pending.expireIfUndecided(requestID) {
+			b.logApprovalEvent("expiry",
+				"request_id", requestID,
+				"source_addr", remoteAddr,
+				"reason", "timeout")
 			return logical.ErrorResponse(
 				"approval request timed out"), nil
 		}
 		return process(<-entry.decision)
 	case <-b.ctx.Done():
 		if b.pending.expireIfUndecided(requestID) {
+			b.logApprovalEvent("expiry",
+				"request_id", requestID,
+				"source_addr", remoteAddr,
+				"reason", "shutdown")
 			return logical.ErrorResponse(
 				"approval request canceled: plugin is shutting down"), nil
 		}
@@ -526,6 +542,19 @@ func (b *backend) handleCallback(ctx context.Context, req *logical.Request, d *f
 		}
 		return logical.ErrorResponse("request not found"), nil
 	}
+	sourceAddr := ""
+	if req.Connection != nil {
+		sourceAddr = normalizeRemoteAddr(req.Connection.RemoteAddr)
+	}
+	viaName := "direct"
+	if viaReview {
+		viaName = "review"
+	}
+	b.logApprovalEvent("decision",
+		"request_id", requestID,
+		"action", d.Get("action").(string),
+		"source_addr", sourceAddr,
+		"via", viaName)
 	if viaReview {
 		if approved {
 			return confirmationPage(200, "Approved"), nil
@@ -573,9 +602,19 @@ func (b *backend) watchAsync(entry *pendingEntry) {
 	select {
 	case <-entry.decision:
 	case <-timer.C:
-		b.pending.expireIfUndecided(entry.id)
+		if b.pending.expireIfUndecided(entry.id) {
+			b.logApprovalEvent("expiry",
+				"request_id", entry.id,
+				"source_addr", entry.request.Verified.RemoteAddr,
+				"reason", "timeout")
+		}
 	case <-b.ctx.Done():
-		b.pending.expireIfUndecided(entry.id)
+		if b.pending.expireIfUndecided(entry.id) {
+			b.logApprovalEvent("expiry",
+				"request_id", entry.id,
+				"source_addr", entry.request.Verified.RemoteAddr,
+				"reason", "shutdown")
+		}
 	case <-entry.done:
 		return
 	}
