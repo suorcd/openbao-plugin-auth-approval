@@ -600,6 +600,10 @@ func (s *server) toolPollApproval(a *agent, args map[string]interface{}) (map[st
 	if err != nil {
 		return nil, err
 	}
+	if !a.allow(s.now()) {
+		s.auditLog("poll_refused", a, e.scope, handle, "rate_limited")
+		return nil, errors.New("rate limit: try again later")
+	}
 	s.mu.Lock()
 	if e.done {
 		status := e.status
@@ -667,6 +671,10 @@ func (s *server) toolReadSecret(a *agent, args map[string]interface{}) (map[stri
 	e, err := s.lookupHandle(a, handle)
 	if err != nil {
 		return nil, err
+	}
+	if !a.allow(s.now()) {
+		s.auditLog("read_secret_refused", a, e.scope, handle, "rate_limited")
+		return nil, errors.New("rate limit: try again later")
 	}
 	if path != e.path {
 		s.auditLog("read_secret_refused", a, e.scope, handle, "path_not_approved")
