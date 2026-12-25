@@ -36,6 +36,10 @@ func TestStandbyForwardsAllPaths(t *testing.T) {
 		{logical.UpdateOperation, "callback"},
 		{logical.ReadOperation, "review/req-1"},
 		{logical.UpdateOperation, "poll"},
+		{logical.ListOperation, "pending"},
+		{logical.ReadOperation, "pending"},
+		{logical.UpdateOperation, "pending/req-1"},
+		{logical.DeleteOperation, "pending/req-1"},
 	}
 	for _, c := range cases {
 		_, err := b.HandleRequest(context.Background(), &logical.Request{
