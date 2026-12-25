@@ -9,7 +9,7 @@ import (
 func TestMinionJobSpecBounds(t *testing.T) {
 	spec := minionJobSpec(minionRequest{
 		Agent: "bot-1", Handle: "abc123", Scope: "read",
-		Image: "registry.example.invalid/minion@sha256:deadbeef",
+		Image:      "registry.example.invalid/minion@sha256:deadbeef",
 		SecretName: "minion-abc123", DeadlineSeconds: 120,
 		Namespace: "agents",
 	})

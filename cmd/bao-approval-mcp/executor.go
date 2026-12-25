@@ -107,11 +107,11 @@ func minionJobSpec(r minionRequest) map[string]interface{} {
 		mem = "128Mi"
 	}
 	labels := map[string]interface{}{
-		"app":                        "bao-approval-minion",
-		"bao-approval-agent":         r.Agent,
-		"bao-approval-handle":        r.Handle,
-		"bao-approval-scope":         r.Scope,
-		"bao-approval-minion-type":   r.Type,
+		"app":                      "bao-approval-minion",
+		"bao-approval-agent":       r.Agent,
+		"bao-approval-handle":      r.Handle,
+		"bao-approval-scope":       r.Scope,
+		"bao-approval-minion-type": r.Type,
 	}
 	return map[string]interface{}{
 		"apiVersion": "batch/v1",
