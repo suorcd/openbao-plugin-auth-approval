@@ -350,21 +350,25 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	if d.Get("async").(bool) {
 		// The entry stays in the bounded store. A watcher
 		// records the outcome. Poll collects it one time.
-		go b.watchAsync(entry, cfg.approvalTimeout())
+		go b.watchAsync(entry)
+		left := time.Until(entry.expiresAt)
+		if left < 0 {
+			left = 0
+		}
 		return &logical.Response{Data: map[string]interface{}{
 			"request_id":         requestID,
 			"poll_token":         entry.pollToken(),
 			"status":             "pending",
-			"expires_in_seconds": int64(cfg.approvalTimeout().Seconds()),
+			"expires_in_seconds": int64(left.Seconds()),
 		}}, nil
 	}
 	// Always remove the entry on the synchronous path.
 	defer b.pending.remove(requestID)
 
-	timer := time.NewTimer(cfg.approvalTimeout())
+	timer := time.NewTimer(time.Until(entry.expiresAt))
 	defer timer.Stop()
-	select {
-	case dec := <-entry.decision:
+	// process turns one recorded decision into a response.
+	process := func(dec decision) (*logical.Response, error) {
 		if !dec.approved {
 			return nil, logical.ErrPermissionDenied
 		}
@@ -375,12 +379,24 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 			return logical.ErrorResponse(err.Error()), nil
 		}
 		return &logical.Response{Auth: applyDecision(authTemplate, dec)}, nil
+	}
+	select {
+	case dec := <-entry.decision:
+		return process(dec)
 	case <-timer.C:
-		return logical.ErrorResponse(
-			"approval request timed out"), nil
+		// The store lock picks between the timeout and a
+		// decision that arrived at the same time.
+		if b.pending.expireIfUndecided(requestID) {
+			return logical.ErrorResponse(
+				"approval request timed out"), nil
+		}
+		return process(<-entry.decision)
 	case <-b.ctx.Done():
-		return logical.ErrorResponse(
-			"approval request canceled: plugin is shutting down"), nil
+		if b.pending.expireIfUndecided(requestID) {
+			return logical.ErrorResponse(
+				"approval request canceled: plugin is shutting down"), nil
+		}
+		return process(<-entry.decision)
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -532,23 +548,20 @@ func applyDecision(template *logical.Auth, dec decision) *logical.Auth {
 // waits for collection. The pending cap bounds the count.
 const pollCollectGrace = 5 * time.Minute
 
-// watchAsync records the outcome of one async login. The
-// pending lifetime is the approval timeout. Polling never
-// extends it.
-func (b *backend) watchAsync(entry *pendingEntry, timeout time.Duration) {
-	timer := time.NewTimer(timeout)
+// watchAsync records the timeout of one async login and
+// keeps the entry for poll collection. A decision records
+// its own state under the store lock, so the timeout can
+// not overwrite it. The pending lifetime is the approval
+// timeout. Polling never extends it.
+func (b *backend) watchAsync(entry *pendingEntry) {
+	timer := time.NewTimer(time.Until(entry.expiresAt))
 	defer timer.Stop()
 	select {
-	case dec := <-entry.decision:
-		if dec.approved {
-			b.pending.setOutcome(entry.id, "approved", dec)
-		} else {
-			b.pending.setOutcome(entry.id, "denied", dec)
-		}
+	case <-entry.decision:
 	case <-timer.C:
-		b.pending.setOutcome(entry.id, "expired", decision{})
+		b.pending.expireIfUndecided(entry.id)
 	case <-b.ctx.Done():
-		b.pending.setOutcome(entry.id, "expired", decision{})
+		b.pending.expireIfUndecided(entry.id)
 	}
 	grace := time.NewTimer(pollCollectGrace)
 	defer grace.Stop()

@@ -182,11 +182,24 @@ func (s *pendingStore) decideVerified(id, token string, approved bool) bool {
 
 // decideVerifiedDecision is decideVerified with reviewer
 // down-scoping. The login path clamps every override.
+// An expired entry refuses the decision. For an async
+// entry the terminal state is recorded under the same
+// lock, so a timeout can not overwrite the decision.
 func (s *pendingStore) decideVerifiedDecision(id, token string, dec decision) bool {
+	now := time.Now()
 	s.mu.Lock()
 	entry, ok := s.entries[id]
-	if ok && !entry.decided && tokenMatches(entry.actionToken(), token) {
+	if ok && !entry.decided && tokenMatches(entry.actionToken(), token) &&
+		(entry.expiresAt.IsZero() || !now.After(entry.expiresAt)) {
 		entry.decided = true
+		if entry.async {
+			if dec.approved {
+				entry.state = "approved"
+			} else {
+				entry.state = "denied"
+			}
+			entry.outcome = dec
+		}
 	} else {
 		ok = false
 	}
@@ -232,9 +245,11 @@ func (s *pendingStore) lookupViewState(id, token string) (*pendingEntry, bool) {
 // It returns false if the id is unknown or already consumed.
 // A second decision for one id can not replay the first.
 func (s *pendingStore) decide(id string, approved bool) bool {
+	now := time.Now()
 	s.mu.Lock()
 	entry, ok := s.entries[id]
-	if ok && !entry.decided {
+	if ok && !entry.decided &&
+		(entry.expiresAt.IsZero() || !now.After(entry.expiresAt)) {
 		entry.decided = true
 	} else {
 		ok = false
@@ -244,6 +259,26 @@ func (s *pendingStore) decide(id string, approved bool) bool {
 		return false
 	}
 	entry.decision <- decision{approved: approved}
+	return true
+}
+
+// expireIfUndecided marks one entry expired when no decision
+// is recorded. It returns true when the entry is expired or
+// gone. It returns false when a decision already owns the
+// entry.
+func (s *pendingStore) expireIfUndecided(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.entries[id]
+	if !ok {
+		return true
+	}
+	if entry.decided {
+		return false
+	}
+	entry.decided = true
+	entry.state = "expired"
+	entry.outcome = decision{}
 	return true
 }
 
@@ -296,6 +331,11 @@ func (s *pendingStore) collectPoll(id, token string) pollResult {
 	state := entry.state
 	if state == "" {
 		state = "pending"
+	}
+	if state == "pending" && !entry.expiresAt.IsZero() &&
+		time.Now().After(entry.expiresAt) {
+		delete(s.entries, id)
+		return pollResult{state: "expired", found: true, tokenOK: true}
 	}
 	result := pollResult{
 		state: state, found: true, tokenOK: true,
