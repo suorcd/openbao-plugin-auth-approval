@@ -55,9 +55,9 @@ type config struct {
 // credential file is also allowed. The file holds the
 // raw credential. The proxy hashes it at start.
 type agentConfig struct {
-	Name                string   `json:"name"`
-	CredentialSHA256    string   `json:"credential_sha256"`
-	CredentialFile      string   `json:"credential_file"`
+	Name                string              `json:"name"`
+	CredentialSHA256    string              `json:"credential_sha256"`
+	CredentialFile      string              `json:"credential_file"`
 	EnrollmentTokenFile string              `json:"enrollment_token_file"`
 	AllowedScopes       []string            `json:"allowed_scopes"`
 	AllowedPaths        map[string][]string `json:"allowed_paths"`
@@ -248,7 +248,15 @@ func newServer(cfg *config, audit io.Writer) (*server, error) {
 	}
 	s := &server{
 		cfg: cfg, agents: map[string]*agent{}, audit: audit,
-		http:    &http.Client{Transport: transport, Timeout: 30 * time.Second},
+		http: &http.Client{
+			Transport: transport,
+			Timeout:   30 * time.Second,
+			// A redirect can send X-Vault-Token to
+			// another address. Refuse every redirect.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 		handles: map[string]*handleEntry{}, now: time.Now,
 	}
 	s.executor = &inProcessExecutor{srv: s}
