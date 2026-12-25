@@ -41,6 +41,9 @@ jobs:
       - name: Test
         run: go test -race -buildvcs=false ./...
 
+      - name: Test helper as root
+        run: sudo env "PATH=$PATH" "GOCACHE=$(go env GOCACHE)" "GOMODCACHE=$(go env GOMODCACHE)" go test -race -buildvcs=false ./cmd/bao-approval-helper
+
   nix:
     name: Nix build (vendor hash guard)
     runs-on: ubuntu-latest

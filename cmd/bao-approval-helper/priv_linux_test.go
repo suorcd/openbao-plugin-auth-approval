@@ -91,6 +91,9 @@ func TestOpenExeForExecFstatChecks(t *testing.T) {
 	if err := os.WriteFile(exe, elf, 0o775); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(exe, 0o775); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := openExeForExec(exe); err == nil ||
 		!strings.Contains(err.Error(), "writable") {
 		t.Fatalf("group-writable exe: err = %v, want writable refusal", err)
