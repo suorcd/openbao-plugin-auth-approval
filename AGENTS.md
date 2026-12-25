@@ -91,26 +91,27 @@ Fail with an error response. Do not panic.
 
 ## GitHub rules
 
-End every GitHub post with the AI trailer.
-The trailer has exactly these two lines:
+End every GitHub post with the AI trailer of the agent that made the post.
+Name the agent, the harness, and the model that did the work.
+Take these values from the active agent configuration. Do not use fixed values.
+Use this form:
 
 ```text
----
-Work done by AI. Harness: Muse. Model: Muse Spark 1.3.
+Assisted-by: <agent> (<harness>, <model>)
 ```
 
 Put the trailer in each pull request body.
 Put the trailer in each issue comment.
 Put the trailer in each review comment.
 Check the trailer on GitHub after you post.
-Do not merge your own pull request.
-Wait for review by Archie.
+Wait for review by suorcd before a merge.
+Merge your own pull request only when suorcd asks you to merge.
 Comment on the pull request itself.
 State what you did in that comment.
 State what you found in that comment.
 
-## Commands for Archie
+## Commands for suorcd
 
-Archie uses the fish shell.
-Write commands for Archie in fish syntax.
-Do not write bash syntax for Archie.
+suorcd uses the fish shell.
+Write commands for suorcd in fish syntax.
+Do not write bash syntax for suorcd.
