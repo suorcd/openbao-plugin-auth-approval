@@ -171,6 +171,9 @@ func (s *pendingStore) cancel(id string) bool {
 }
 
 func (b *backend) handlePendingList(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	if err := b.standbyForward(); err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	keys := []string{}
 	requests := map[string]interface{}{}
@@ -208,6 +211,9 @@ func (b *backend) handlePendingList(ctx context.Context, req *logical.Request, d
 }
 
 func (b *backend) handlePendingCancel(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	if err := b.standbyForward(); err != nil {
+		return nil, err
+	}
 	if !b.pending.cancel(d.Get("id").(string)) {
 		return logical.ErrorResponse("pending request not found"), nil
 	}
