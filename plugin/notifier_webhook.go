@@ -85,6 +85,7 @@ type webhookVerified struct {
 	TokenTTLSeconds  int64    `json:"token_ttl_seconds"`
 	RemoteAddr       string   `json:"remote_addr"`
 	Enrolled         bool     `json:"enrolled"`
+	IdentityPolicies bool     `json:"identity_policies_apply,omitempty"`
 	AgentID          string   `json:"agent_id,omitempty"`
 	ScopeName        string   `json:"scope_name,omitempty"`
 	ScopeTitle       string   `json:"scope_title,omitempty"`
@@ -120,6 +121,7 @@ func (w *webhookNotifier) Send(ctx context.Context, req ApprovalRequest) error {
 			TokenTTLSeconds:  int64(req.Verified.TokenTTL / time.Second),
 			RemoteAddr:       req.Verified.RemoteAddr,
 			Enrolled:         req.Verified.Enrolled,
+			IdentityPolicies: req.Verified.Enrolled,
 			AgentID:          req.Verified.AgentID,
 			ScopeName:        req.Verified.ScopeName,
 			ScopeTitle:       req.Verified.ScopeTitle,

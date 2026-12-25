@@ -213,6 +213,7 @@ func FormatPrompt(req ApprovalRequest) string {
 	b.WriteString("Verified by the server:\n")
 	if req.Verified.Enrolled {
 		fmt.Fprintf(&b, "Enrolled agent: %s\n", req.Verified.AgentID)
+		b.WriteString("Identity and group policies also apply to this token.\n")
 	}
 	if req.Verified.MountPoint != "" {
 		fmt.Fprintf(&b, "Mount: %s\n", req.Verified.MountPoint)

@@ -91,7 +91,8 @@ var reviewTemplate = template.Must(template.New("review").Parse(`<!DOCTYPE html>
 <h1>Approval request</h1>
 <div class="card verified">
 <h2>Verified by the server</h2>
-{{if .Enrolled}}<p>Enrolled agent: <strong>{{.AgentID}}</strong></p>{{end}}
+{{if .Enrolled}}<p>Enrolled agent: <strong>{{.AgentID}}</strong></p>
+<p>Identity and group policies also apply to this token.</p>{{end}}
 {{if .ScopeName}}<p>Scope: <strong>{{.ScopeTitle}}</strong> ({{.ScopeName}})</p>
 {{if .ScopeSummary}}<p>{{.ScopeSummary}}</p>{{end}}{{end}}
 <p>Policies on approval: <span class="mono">{{.Policies}}</span></p>
