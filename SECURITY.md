@@ -88,6 +88,7 @@ One example is a deploy mount.
 ## The notification channel is a trust boundary
 
 The notification carries the capability token.
+Notifier and callback URLs need HTTPS except on loopback.
 Any reader of the channel can approve or deny.
 The channel must be authenticated or private.
 An ntfy topic with open read access is not acceptable.

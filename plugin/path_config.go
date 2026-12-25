@@ -218,6 +218,9 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 			return logical.ErrorResponse(
 				"callback_base_url must be an http or https URL with a host and no query or fragment"), nil
 		}
+		if err := requireHTTPSURL(parsed, "callback_base_url"); err != nil {
+			return logical.ErrorResponse(err.Error()), nil
+		}
 	}
 	// Reject a bad CA bundle at write time, not at first
 	// notification.

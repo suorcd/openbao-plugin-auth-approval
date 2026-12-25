@@ -190,6 +190,9 @@ Supply the new secret in the same write, or after it.
 It also accepts a duration string, for example `"2m"`.
 `token_ttl` accepts the same two forms.
 
+`callback_base_url`, `ntfy_url`, and `webhook_url` need HTTPS.
+Plain HTTP is allowed only on a loopback IP address.
+
 Provider keys for ntfy:
 
 | Key | Meaning |
