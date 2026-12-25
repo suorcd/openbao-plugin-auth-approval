@@ -8,10 +8,10 @@ When code and docs disagree, trust the code and update the docs.
 
 This repository contains the OpenBao approval plugin and its client tools.
 The repository will split into two projects.
-See [gateway-split-plan.md](gateway-split-plan.md) and issue #177.
+See [cmd-proxyd-split-plan.md](cmd-proxyd-split-plan.md) and issue #177.
 
 - The OpenBao plugin project keeps the auth plugin, helpers, and NixOS module.
-- The approval execution gateway project owns the master, queue, minions, and MCP adapter.
+- The `cmd-proxyd` project owns the master, queue, minions, credential broker, and MCP adapter.
 
 ## Pages
 
@@ -20,7 +20,7 @@ See [gateway-split-plan.md](gateway-split-plan.md) and issue #177.
 - [api-and-config.md](api-and-config.md): HTTP paths, config fields, MCP tools, and helper flags.
 - [security.md](security.md): trust boundaries, controls, limits, and review rules.
 - [diagrams.md](diagrams.md): Mermaid JS architecture and data flow diagrams.
-- [gateway-split-plan.md](gateway-split-plan.md): target architecture and split plan.
+- [cmd-proxyd-split-plan.md](cmd-proxyd-split-plan.md): target architecture and split plan.
 
 ## Source of truth
 

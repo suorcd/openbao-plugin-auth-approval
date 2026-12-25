@@ -10,7 +10,7 @@
 - [API and config](docs/llm-wiki/api-and-config.md): HTTP paths, config fields, defaults, MCP tools, and helper flags.
 - [Security model](docs/llm-wiki/security.md): trust boundaries, controls, and design limits.
 - [Diagrams](docs/llm-wiki/diagrams.md): Mermaid JS architecture and data flow diagrams.
-- [Gateway split plan](docs/llm-wiki/gateway-split-plan.md): planned approval execution gateway, master-managed queue, and one-shot minions.
+- [cmd-proxyd split plan](docs/llm-wiki/cmd-proxyd-split-plan.md): planned approval-gated command proxy, credential broker, master-managed queue, and one-shot minions.
 
 ## Repository docs
 

@@ -1,7 +1,7 @@
 # Architecture and data flow diagrams
 
 This page holds the Mermaid JS diagrams for the repository.
-The target gateway and minion view is planned. It is marked as planned.
+The target `cmd-proxyd` and minion view is planned. It is marked as planned.
 
 ## Component architecture
 
@@ -21,6 +21,8 @@ flowchart LR
   MCP -->|approved token stays inside| MCP
   MCP -->|Audit log| Audit[(Proxy audit stream)]
   MinionTemplate[Minion Job template: planned executor] -.-> MCP
+  CmdProxyd[cmd-proxyd master: planned] -.->|split target| MCP
+  CmdProxydMinion[cmd-proxyd-minion: planned] -.-> CmdProxyd
 ```
 
 ## Login approval flow
@@ -133,36 +135,43 @@ flowchart TD
   K3s -.-> MinionTemplate["Minion Job template: planned one-shot executor"]
 ```
 
-## Planned gateway and one-shot minion flow
+## Planned cmd-proxyd and one-shot minion flow
 
 ```mermaid
 sequenceDiagram
   participant A as Agent
-  participant G as Gateway master
-  participant P as OpenBao approval plugin
+  participant C as Client adapter
+  participant D as cmd-proxyd master
+  participant P as Approval provider
   participant Q as Master task queue
   participant K as Kubernetes Job API
-  participant M as One-shot minion
+  participant M as cmd-proxyd-minion
   participant T as Target or OpenBao
+  participant L as Audit log
 
-  A->>G: execute(scope, typed operation, args)
-  G->>P: login(agent_id, agent_token, scope, claims)
-  P-->>G: pending request id and poll token
-  G->>P: poll until decision
+  A->>C: execute(scope, typed operation, args)
+  C->>D: submit request
+  D->>L: log request metadata only
+  D->>P: request approval
+  P-->>D: decision and approved token in master only
   alt Approved
-    P-->>G: approved token in master only
-    G->>Q: enqueue one bounded task
+    D->>L: log decision and credential issue metadata
+    D->>Q: enqueue one bounded task
     Q->>K: create one Job, one short-lived secret, one deadline
     K->>M: start one minion pod
-    M->>M: read one task and one token
+    M->>M: read one task and one short-lived credential
     M->>T: run one command
     T-->>M: output and exit code
-    M-->>G: bounded result through pod logs or result channel
-    G->>K: delete secret and Job after result or deadline
-    G-->>A: result only, never the token
+    M-->>D: bounded result through result channel
+    D->>L: log command metadata, exit code, output policy
+    D->>K: delete secret and Job after result or deadline
+    D-->>C: bounded result only, never the token
+    C-->>A: result
   else Denied or expired
-    P-->>G: denial or expiry
-    G-->>A: failure
+    P-->>D: denial or expiry
+    D->>L: log decision
+    D-->>C: failure
+    C-->>A: failure
   end
 ```
 
@@ -170,6 +179,9 @@ sequenceDiagram
 
 - The current executor runs inside the MCP proxy process.
 - The minion Job manifest is a template only in the current tree.
-- The gateway flow is the planned architecture in issue #177.
+- The `cmd-proxyd` flow is the planned architecture in issue #177.
+- The master holds approved tokens and target credentials.
+- The minion gets one task and one short-lived credential.
+- Output logging follows the scope policy. The default is metadata only.
 - Pending state is memory of one node.
 - Notifier and callback URLs require HTTPS except on loopback.

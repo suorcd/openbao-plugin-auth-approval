@@ -164,4 +164,4 @@ The default rate is 6 per minute to match the plugin agent bucket.
 - #174: notifier fallback clients follow redirects.
 - #175: review page lacks cache and framing headers.
 - #176: proxy handles expire only on the next tool call.
-- #177: split plan for the execution gateway.
+- #177: split plan for the `cmd-proxyd` command proxy.
