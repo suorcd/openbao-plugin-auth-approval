@@ -113,6 +113,8 @@ Push the image to your own registry.
 Pin the image digest in the deployment.
 Edit `deploy/k3s/bao-approval-mcp.yaml` before use.
 Create the config map and secret yourself.
+The example sets pod fsGroup 65534 and secret mode 0440.
+That mode lets uid 65534 read the token files.
 This repository ships no secret value.
 
 ## Unverified
