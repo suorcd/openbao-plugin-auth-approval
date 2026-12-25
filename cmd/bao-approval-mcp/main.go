@@ -954,14 +954,35 @@ func checkTrustedFile(path string) error {
 	return nil
 }
 
+// checkTrustedDir refuses a directory that another user can change.
+// The owner must be root or this user.
+func checkTrustedDir(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", path)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fmt.Errorf("%s has no stat data", path)
+	}
+	if stat.Uid != 0 && int(stat.Uid) != os.Geteuid() {
+		return fmt.Errorf("%s is owned by another user", path)
+	}
+	if info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%s is group or world writable", path)
+	}
+	return nil
+}
+
 func loadConfig(path string) (*config, error) {
-	if os.Geteuid() == 0 {
-		if err := checkRootOwned(path); err != nil {
-			return nil, err
-		}
-		if err := checkRootOwned(filepath.Dir(path)); err != nil {
-			return nil, err
-		}
+	if err := checkTrustedFile(path); err != nil {
+		return nil, err
+	}
+	if err := checkTrustedDir(filepath.Dir(path)); err != nil {
+		return nil, err
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
