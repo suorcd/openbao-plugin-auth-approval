@@ -13,6 +13,19 @@ It states what the plugin does not protect.
 - Notifier: code that sends a request to the approver.
 - Pending request: a login request that waits for a decision.
 
+## Design limits
+
+Pending state lives in the memory of one node.
+A reload, seal, or step-down cancels waiting requests.
+The notification channel is the approver.
+A reader of the channel can approve or deny a request.
+Claims are information, not a control.
+The approver sees caller values. A helper must enforce them.
+The MCP proxy holds all enrollment tokens for its agents.
+A proxy compromise can impersonate each agent.
+The minion executor is a template only.
+No live cluster has verified it.
+
 ## What a human decision gates
 
 The plugin issues a token after a human approves.
