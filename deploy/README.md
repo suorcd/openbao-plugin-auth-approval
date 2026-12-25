@@ -30,6 +30,8 @@ The proxy maps the credential to one enrolled agent.
 Identity never comes from tool arguments.
 Each agent has its own allowed scopes.
 Each agent has a concurrency cap.
+A handle expires at the approval timeout plus 5 minutes for collection.
+The proxy then closes the handle and frees its slot.
 Each agent has a rate limit.
 One agent cannot use another agent handle.
 
