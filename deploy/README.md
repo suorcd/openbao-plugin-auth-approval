@@ -22,6 +22,7 @@ OpenBao also stays on the mesh only.
   Status is pending, approved, denied, or expired.
 - `read_secret` reads one secret path.
   Give an approved handle and the path.
+  The path must be under an allowed prefix of the scope.
   It returns secret data only.
 
 Each agent has its own bearer credential.
@@ -64,6 +65,9 @@ Hash one credential with `sha256sum` before use.
       "credential_sha256": "REPLACE_WITH_HEX_SHA256",
       "enrollment_token_file": "/run/secrets/bao-approval-mcp/bot-1.token",
       "allowed_scopes": ["read"],
+      "allowed_paths": {
+        "read": ["secret/data/app"]
+      },
       "max_concurrent": 2,
       "rate_per_minute": 10
     }
@@ -76,6 +80,12 @@ Set `tls_cert_file` and `tls_key_file` together.
 Set `client_ca_file` to require client certificates.
 Plain HTTP needs a mesh-only listener.
 Plain HTTP also needs a network policy.
+
+Each agent declares its allowed read paths.
+`read_secret` refuses every path outside that list.
+`auth`, `sys`, `identity`, and `cubbyhole` are always refused.
+A scope with no entry refuses every read.
+The proxy refuses a bad allowed path list at start.
 
 Stdio mode serves one named local agent.
 Use `-stdio-agent bot-1` for a local MCP client.

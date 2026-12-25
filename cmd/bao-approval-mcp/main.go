@@ -57,10 +57,11 @@ type agentConfig struct {
 	Name                string   `json:"name"`
 	CredentialSHA256    string   `json:"credential_sha256"`
 	CredentialFile      string   `json:"credential_file"`
-	EnrollmentTokenFile string   `json:"enrollment_token_file"`
-	AllowedScopes       []string `json:"allowed_scopes"`
-	MaxConcurrent       int      `json:"max_concurrent"`
-	RatePerMinute       int      `json:"rate_per_minute"`
+	EnrollmentTokenFile string              `json:"enrollment_token_file"`
+	AllowedScopes       []string            `json:"allowed_scopes"`
+	AllowedPaths        map[string][]string `json:"allowed_paths"`
+	MaxConcurrent       int                 `json:"max_concurrent"`
+	RatePerMinute       int                 `json:"rate_per_minute"`
 }
 
 type agent struct {
@@ -115,8 +116,66 @@ func (a *agent) release() {
 }
 
 func (a *agent) scopeAllowed(scope string) bool {
-	for _, s := range a.cfg.AllowedScopes {
+	return scopeListed(a.cfg.AllowedScopes, scope)
+}
+
+func scopeListed(scopes []string, scope string) bool {
+	for _, s := range scopes {
 		if s == scope {
+			return true
+		}
+	}
+	return false
+}
+
+// deniedPathRoots are path roots that read_secret
+// never reads, even when the config names them.
+var deniedPathRoots = []string{"auth", "sys", "identity", "cubbyhole"}
+
+// pathUnderPrefix reports whether path equals prefix or
+// is below it. The match stops at a "/" boundary.
+func pathUnderPrefix(path, prefix string) bool {
+	prefix = strings.Trim(prefix, "/")
+	if prefix == "" || path == "" {
+		return false
+	}
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
+}
+
+// pathDenied reports whether path is under a refused root.
+func pathDenied(path string) bool {
+	for _, root := range deniedPathRoots {
+		if pathUnderPrefix(path, root) {
+			return true
+		}
+	}
+	return false
+}
+
+// validateAllowedReadPath checks one allowed path prefix.
+func validateAllowedReadPath(p string) error {
+	p = strings.TrimSpace(p)
+	if p == "" || strings.HasPrefix(p, "/") || strings.Contains(p, "..") {
+		return fmt.Errorf("allowed path %q must be a plain prefix", p)
+	}
+	if !pathRe.MatchString(p) {
+		return fmt.Errorf("allowed path %q must match the plain path pattern", p)
+	}
+	trimmed := strings.TrimRight(p, "/")
+	if trimmed == "" || pathDenied(trimmed) {
+		return fmt.Errorf("allowed path %q names a refused path root", p)
+	}
+	return nil
+}
+
+// pathAllowed reports whether read_secret may read path
+// for the approved scope of this agent.
+func (a *agent) pathAllowed(scope, path string) bool {
+	if pathDenied(path) {
+		return false
+	}
+	for _, prefix := range a.cfg.AllowedPaths[scope] {
+		if pathUnderPrefix(path, prefix) {
 			return true
 		}
 	}
@@ -192,6 +251,18 @@ func newServer(cfg *config, audit io.Writer) (*server, error) {
 	for _, ac := range cfg.Agents {
 		if ac.Name == "" || ac.EnrollmentTokenFile == "" {
 			return nil, errors.New("each agent needs name and enrollment_token_file")
+		}
+		for scope, paths := range ac.AllowedPaths {
+			if !scopeRe.MatchString(scope) || !scopeListed(ac.AllowedScopes, scope) {
+				return nil, fmt.Errorf(
+					"agent %q allowed_paths names scope %q that is not in allowed_scopes",
+					ac.Name, scope)
+			}
+			for _, p := range paths {
+				if err := validateAllowedReadPath(p); err != nil {
+					return nil, fmt.Errorf("agent %q allowed_paths: %w", ac.Name, err)
+				}
+			}
 		}
 		if _, dup := s.agents[ac.Name]; dup {
 			return nil, fmt.Errorf("duplicate agent %q", ac.Name)
@@ -457,6 +528,8 @@ func (s *server) toolPollApproval(a *agent, args map[string]interface{}) (map[st
 
 // toolReadSecret spends the approved token inside the
 // proxy. It returns secret data only, never the token.
+// The path must be under an allowed prefix of the
+// approved scope.
 func (s *server) toolReadSecret(a *agent, args map[string]interface{}) (map[string]interface{}, error) {
 	handle, _ := args["handle"].(string)
 	path, _ := args["path"].(string)
@@ -467,6 +540,10 @@ func (s *server) toolReadSecret(a *agent, args map[string]interface{}) (map[stri
 	e, err := s.lookupHandle(a, handle)
 	if err != nil {
 		return nil, err
+	}
+	if !a.pathAllowed(e.scope, path) {
+		s.auditLog("read_secret_refused", a, e.scope, handle, "path_not_allowed")
+		return nil, errors.New("path is not allowed for this agent")
 	}
 	s.mu.Lock()
 	token, status := e.token, e.status
@@ -511,7 +588,7 @@ func toolDefs() []map[string]interface{} {
 		},
 		{
 			"name":        "read_secret",
-			"description": "Read one secret path with an approved handle. The token stays in the proxy.",
+			"description": "Read one secret path in the allowed paths for the approved scope. The token stays in the proxy.",
 			"inputSchema": map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
