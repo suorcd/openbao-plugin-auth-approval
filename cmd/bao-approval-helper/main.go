@@ -185,8 +185,13 @@ func newClient(cfg *config) (*client, error) {
 	}
 	// The login call waits for a human. The timeout
 	// must exceed the mount approval timeout.
+	// A redirect can send the token and the login body
+	// to another address. Refuse every redirect.
 	return &client{cfg: cfg, http: &http.Client{
 		Transport: transport, Timeout: 180 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}}, nil
 }
 
