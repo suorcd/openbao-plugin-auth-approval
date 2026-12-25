@@ -49,7 +49,7 @@ func pathConfig(b *backend) *framework.Path {
 			},
 			"timeout_seconds": {
 				Type:        framework.TypeDurationSecond,
-				Description: "Maximum approval wait in seconds. Zero means the default, below the default client timeout.",
+				Description: "Maximum approval wait in seconds. Zero means the default. A sync login stops after 90 seconds. Use async mode for a longer wait.",
 			},
 			"max_pending": {
 				Type:        framework.TypeInt,

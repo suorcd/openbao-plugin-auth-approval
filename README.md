@@ -223,6 +223,9 @@ The call waits for the approver decision.
 The default wait limit is 45 seconds.
 A longer wait needs a larger `timeout_seconds` value.
 The client timeout must also allow the longer wait.
+OpenBao stops a sync login after 90 seconds.
+Use async mode when the wait can exceed 90 seconds.
+Do not use a sync login for a wait above 90 seconds.
 Approval returns a token with the mount policies.
 The token is not renewable.
 
@@ -230,6 +233,8 @@ The token is not renewable.
 
 A held connection can hit a proxy or client timeout.
 Use async mode when the approver may need more time.
+Async mode works with a wait up to `timeout_seconds`.
+That value can be at most 3600 seconds.
 Set a larger `timeout_seconds` value for a longer wait.
 
 ```shell
