@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write # Needed for creating releases
+  id-token: write # Needed for keyless cosign signing
 
 jobs:
   goreleaser:
@@ -20,8 +21,11 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version-file: .goversion # Pinned patch release (1.27.4)
+          go-version-file: .goversion # Pinned patch release (1.27.5)
           cache: true
+
+      - name: Test
+        run: go test -race -buildvcs=false ./...
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
@@ -31,3 +35,16 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install cosign
+        run: |
+          go install github.com/sigstore/cosign/v2/cmd/cosign@v2.6.6
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Sign checksums
+        run: cosign sign-blob --yes --bundle dist/checksums.txt.bundle dist/checksums.txt
+
+      - name: Upload signature
+        run: gh release upload "$GITHUB_REF_NAME" dist/checksums.txt.bundle --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
