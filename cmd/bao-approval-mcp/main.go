@@ -55,9 +55,9 @@ type config struct {
 // credential file is also allowed. The file holds the
 // raw credential. The proxy hashes it at start.
 type agentConfig struct {
-	Name                string   `json:"name"`
-	CredentialSHA256    string   `json:"credential_sha256"`
-	CredentialFile      string   `json:"credential_file"`
+	Name                string              `json:"name"`
+	CredentialSHA256    string              `json:"credential_sha256"`
+	CredentialFile      string              `json:"credential_file"`
 	EnrollmentTokenFile string              `json:"enrollment_token_file"`
 	AllowedScopes       []string            `json:"allowed_scopes"`
 	AllowedPaths        map[string][]string `json:"allowed_paths"`
@@ -194,8 +194,14 @@ type handleEntry struct {
 	status    string
 	token     string
 	created   time.Time
+	expiresAt time.Time
 	done      bool
 }
+
+// handleCollectGrace matches the plugin poll grace. A handle
+// stays open for collection this long after the approval
+// timeout, then the proxy closes it and frees its slot.
+const handleCollectGrace = 5 * time.Minute
 
 type server struct {
 	cfg      *config
@@ -411,8 +417,33 @@ func randomHandle() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
+// expireHandles closes pending handles past their deadline
+// and releases their concurrency slots. It returns the
+// count it closed.
+func (s *server) expireHandles(now time.Time) int {
+	s.mu.Lock()
+	var expired []*handleEntry
+	for _, e := range s.handles {
+		if e.done || e.expiresAt.IsZero() || !now.After(e.expiresAt) {
+			continue
+		}
+		e.status = "expired"
+		e.done = true
+		e.pollToken = ""
+		expired = append(expired, e)
+	}
+	s.mu.Unlock()
+	for _, e := range expired {
+		if ag := s.agents[e.agent]; ag != nil {
+			ag.release()
+		}
+	}
+	return len(expired)
+}
+
 // toolRequestApproval starts one async approval login.
 func (s *server) toolRequestApproval(a *agent, args map[string]interface{}) (map[string]interface{}, error) {
+	s.expireHandles(s.now())
 	scope, _ := args["scope"].(string)
 	reason, _ := args["reason"].(string)
 	if !scopeRe.MatchString(scope) {
@@ -476,6 +507,13 @@ func (s *server) toolRequestApproval(a *agent, args map[string]interface{}) (map
 		a.release()
 		return nil, errors.New("approval login returned no request")
 	}
+	// The plugin reports the remaining approval timeout.
+	// Add the collection grace. After that the handle is dead.
+	exp, _ := data["expires_in_seconds"].(float64)
+	if exp <= 0 {
+		exp = 3600
+	}
+	expiresAt := s.now().Add(time.Duration(exp)*time.Second + handleCollectGrace)
 	handle, err := randomHandle()
 	if err != nil {
 		a.release()
@@ -498,6 +536,7 @@ func (s *server) toolRequestApproval(a *agent, args map[string]interface{}) (map
 	s.handles[handle] = &handleEntry{
 		agent: a.cfg.Name, scope: scope, requestID: requestID,
 		pollToken: pollToken, status: "pending", created: s.now(),
+		expiresAt: expiresAt,
 	}
 	s.mu.Unlock()
 	s.auditLog("request", a, scope, handle, "pending")
@@ -519,6 +558,7 @@ func (s *server) lookupHandle(a *agent, handle string) (*handleEntry, error) {
 // toolPollApproval polls one handle. On approval the
 // issued token stays in the proxy entry.
 func (s *server) toolPollApproval(a *agent, args map[string]interface{}) (map[string]interface{}, error) {
+	s.expireHandles(s.now())
 	handle, _ := args["handle"].(string)
 	e, err := s.lookupHandle(a, handle)
 	if err != nil {
