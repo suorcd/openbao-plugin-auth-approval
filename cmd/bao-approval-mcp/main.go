@@ -196,6 +196,7 @@ type handleEntry struct {
 	token     string
 	created   time.Time
 	expiresAt time.Time
+	polling   bool
 	done      bool
 }
 
@@ -585,7 +586,8 @@ func (s *server) lookupHandle(a *agent, handle string) (*handleEntry, error) {
 }
 
 // toolPollApproval polls one handle. On approval the
-// issued token stays in the proxy entry.
+// issued token stays in the proxy entry. One poll may
+// be in flight for each handle.
 func (s *server) toolPollApproval(a *agent, args map[string]interface{}) (map[string]interface{}, error) {
 	s.expireHandles(s.now())
 	handle, _ := args["handle"].(string)
@@ -594,14 +596,26 @@ func (s *server) toolPollApproval(a *agent, args map[string]interface{}) (map[st
 		return nil, err
 	}
 	s.mu.Lock()
-	status, done := e.status, e.done
-	s.mu.Unlock()
-	if done {
+	if e.done {
+		status := e.status
+		s.mu.Unlock()
 		return map[string]interface{}{"handle": handle, "status": status}, nil
 	}
+	if e.polling {
+		s.mu.Unlock()
+		return nil, errors.New("poll already in progress")
+	}
+	e.polling = true
+	requestID, pollToken, scope := e.requestID, e.pollToken, e.scope
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		e.polling = false
+		s.mu.Unlock()
+	}()
 	mount := strings.Trim(s.cfg.Mount, "/")
 	resp, err := s.baoDo(http.MethodPost, mount+"/poll", "", map[string]interface{}{
-		"request_id": e.requestID, "poll_token": e.pollToken,
+		"request_id": requestID, "poll_token": pollToken,
 	})
 	if err != nil {
 		return nil, errors.New("approval poll failed")
@@ -612,6 +626,11 @@ func (s *server) toolPollApproval(a *agent, args map[string]interface{}) (map[st
 		newStatus = "pending"
 	}
 	s.mu.Lock()
+	if e.done {
+		status := e.status
+		s.mu.Unlock()
+		return map[string]interface{}{"handle": handle, "status": status}, nil
+	}
 	e.status = newStatus
 	if newStatus != "pending" {
 		e.done = true
@@ -624,7 +643,7 @@ func (s *server) toolPollApproval(a *agent, args map[string]interface{}) (map[st
 	if newStatus != "pending" {
 		a.release()
 	}
-	s.auditLog("poll", a, e.scope, handle, newStatus)
+	s.auditLog("poll", a, scope, handle, newStatus)
 	return map[string]interface{}{"handle": handle, "status": newStatus}, nil
 }
 
