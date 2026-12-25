@@ -13,6 +13,8 @@ import (
 // not consume the one-time result.
 func TestPollRefusesReadOperation(t *testing.T) {
 	b, s := testBackend(t)
+	handle(t, b, s, logical.UpdateOperation, "config",
+		map[string]interface{}{"token_policies": []string{"readonly"}})
 	secret, err := newRequestSecret()
 	if err != nil {
 		t.Fatal(err)

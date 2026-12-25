@@ -78,6 +78,10 @@ type pendingEntry struct {
 	enrolledName      string
 	enrolledTokenHash string
 
+	// scopeName pins the scope profile at login time.
+	// Issuance recomputes the allowed policies for it.
+	scopeName string
+
 	// secret is the per-request capability secret.
 	// It never leaves this process in raw form.
 	// Derived tokens go in callback and review URLs.
@@ -335,6 +339,7 @@ type pollResult struct {
 	auth              *logical.Auth
 	enrolledName      string
 	enrolledTokenHash string
+	scopeName         string
 	found             bool
 	tokenOK           bool
 }
@@ -362,6 +367,7 @@ func (s *pendingStore) collectPoll(id, token string) pollResult {
 		state: state, found: true, tokenOK: true,
 		enrolledName:      entry.enrolledName,
 		enrolledTokenHash: entry.enrolledTokenHash,
+		scopeName:         entry.scopeName,
 	}
 	if state == "pending" {
 		return result
