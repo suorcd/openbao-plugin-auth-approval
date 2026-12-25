@@ -271,8 +271,8 @@ func TestConfigDefaults(t *testing.T) {
 	}
 }
 
-// TestRateLimiterBoundedState covers pruning of old callers.
-// A full map of fresh callers refuses a new caller.
+// TestRateLimiterBoundedState covers the state cap.
+// A full map of fresh callers evicts one oldest entry.
 // A full map of old callers prunes and admits a new caller.
 func TestRateLimiterBoundedState(t *testing.T) {
 	now := time.Now()
@@ -282,8 +282,14 @@ func TestRateLimiterBoundedState(t *testing.T) {
 		limiter.buckets[fmt.Sprintf("10.0.%d.%d", i/256, i%256)] =
 			&rateBucket{tokens: rateBurst, last: now}
 	}
-	if limiter.allow("192.0.2.1") {
-		t.Fatal("new caller admitted over the state cap")
+	if !limiter.allow("192.0.2.1") {
+		t.Fatal("new caller refused when full")
+	}
+	if len(limiter.buckets) != rateMaxCallers {
+		t.Fatalf("bucket count = %d, want %d", len(limiter.buckets), rateMaxCallers)
+	}
+	for _, bucket := range limiter.buckets {
+		bucket.last = now.Add(-ratePruneAfter - time.Minute)
 	}
 	now = now.Add(ratePruneAfter + time.Minute)
 	if !limiter.allow("192.0.2.1") {
