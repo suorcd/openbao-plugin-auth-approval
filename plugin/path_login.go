@@ -572,7 +572,6 @@ func pathPoll(b *backend) *framework.Path {
 		Operations: map[logical.Operation]framework.OperationHandler{
 			logical.UpdateOperation: &framework.PathOperation{Callback: b.handlePoll},
 			logical.CreateOperation: &framework.PathOperation{Callback: b.handlePoll},
-			logical.ReadOperation:   &framework.PathOperation{Callback: b.handlePoll},
 		},
 		HelpSynopsis:    "Poll one async login for its decision.",
 		HelpDescription: "Unauthenticated. The poll token gates collection. A terminal result collects one time only.",
