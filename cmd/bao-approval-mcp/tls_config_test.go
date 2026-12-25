@@ -33,10 +33,15 @@ func TestProxyRefusesPartialTLS(t *testing.T) {
 		}
 	}
 	good := map[string]func(*config){
-		"loopback":          func(c *config) {},
-		"explicit plain":    func(c *config) { c.Listen = "0.0.0.0:8471"; c.AllowPlainHTTP = true },
-		"tls any address":   func(c *config) { c.Listen = "0.0.0.0:8471"; c.TLSCert = "cert.pem"; c.TLSKey = "key.pem" },
-		"mtls":              func(c *config) { c.Listen = "0.0.0.0:8471"; c.TLSCert = "cert.pem"; c.TLSKey = "key.pem"; c.ClientCA = "ca.pem" },
+		"loopback":        func(c *config) {},
+		"explicit plain":  func(c *config) { c.Listen = "0.0.0.0:8471"; c.AllowPlainHTTP = true },
+		"tls any address": func(c *config) { c.Listen = "0.0.0.0:8471"; c.TLSCert = "cert.pem"; c.TLSKey = "key.pem" },
+		"mtls": func(c *config) {
+			c.Listen = "0.0.0.0:8471"
+			c.TLSCert = "cert.pem"
+			c.TLSKey = "key.pem"
+			c.ClientCA = "ca.pem"
+		},
 	}
 	for name, mutate := range good {
 		cfg := proxyCfg("127.0.0.1:8471")

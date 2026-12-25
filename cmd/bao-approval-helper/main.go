@@ -128,6 +128,57 @@ func checkRootOwnedInfo(info os.FileInfo, path string) error {
 	return nil
 }
 
+// checkSecretFile refuses a secret file that another user can
+// read. The owner must be root or this user. Group access is
+// allowed only for this process group.
+func checkSecretFile(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file", path)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fmt.Errorf("%s has no stat data", path)
+	}
+	if stat.Uid != 0 && int(stat.Uid) != os.Geteuid() {
+		return fmt.Errorf("%s is owned by another user", path)
+	}
+	perm := info.Mode().Perm()
+	if perm&0o007 != 0 {
+		return fmt.Errorf("%s is world accessible", path)
+	}
+	if perm&0o070 != 0 && int(stat.Gid) != os.Getegid() {
+		return fmt.Errorf("%s is accessible to another group", path)
+	}
+	return nil
+}
+
+// checkTrustedFile refuses a file that another user can change.
+// The owner must be root or this user.
+func checkTrustedFile(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file", path)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fmt.Errorf("%s has no stat data", path)
+	}
+	if stat.Uid != 0 && int(stat.Uid) != os.Geteuid() {
+		return fmt.Errorf("%s is owned by another user", path)
+	}
+	if info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%s is group or world writable", path)
+	}
+	return nil
+}
+
 func loadConfig(path string) (*config, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -165,6 +216,14 @@ func newClient(cfg *config) (*client, error) {
 	}
 	if cfg.AgentID == "" || cfg.AgentTokenFile == "" {
 		return nil, errors.New("agent_id and agent_token_file are required")
+	}
+	if err := checkSecretFile(cfg.AgentTokenFile); err != nil {
+		return nil, err
+	}
+	if cfg.CACertFile != "" {
+		if err := checkTrustedFile(cfg.CACertFile); err != nil {
+			return nil, err
+		}
 	}
 	transport := &http.Transport{
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
