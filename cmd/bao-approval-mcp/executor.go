@@ -133,6 +133,7 @@ func minionJobSpec(r minionRequest) map[string]interface{} {
 					"securityContext": map[string]interface{}{
 						"runAsNonRoot": true,
 						"runAsUser":    65534,
+						"fsGroup":      65534,
 						"seccompProfile": map[string]interface{}{
 							"type": "RuntimeDefault",
 						},
@@ -165,7 +166,7 @@ func minionJobSpec(r minionRequest) map[string]interface{} {
 						"name": "token",
 						"secret": map[string]interface{}{
 							"secretName":  r.SecretName,
-							"defaultMode": 0o400,
+							"defaultMode": 0o440,
 						},
 					}},
 				},
