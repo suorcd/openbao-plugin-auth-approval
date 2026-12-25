@@ -65,6 +65,11 @@ func buildHTTPClient(cfg *mountConfig) (*http.Client, error) {
 	return &http.Client{
 		Transport: transport,
 		Timeout:   outboundTimeout,
+		// Never follow a redirect. A redirect can send the
+		// capability token body to another address.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}, nil
 }
 
