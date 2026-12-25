@@ -433,20 +433,25 @@ func randomHandle() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-// expireHandles closes pending handles past their deadline
-// and releases their concurrency slots. It returns the
-// count it closed.
+// expireHandles closes handles past their deadline.
+// It clears stored tokens and poll tokens, keeps terminal
+// handles closed, and releases the slot once for a pending
+// handle. It returns the count of newly expired handles.
 func (s *server) expireHandles(now time.Time) int {
 	s.mu.Lock()
 	var expired []*handleEntry
 	for _, e := range s.handles {
-		if e.done || e.expiresAt.IsZero() || !now.After(e.expiresAt) {
+		if e.expiresAt.IsZero() || !now.After(e.expiresAt) {
 			continue
 		}
+		wasDone := e.done
 		e.status = "expired"
 		e.done = true
+		e.token = ""
 		e.pollToken = ""
-		expired = append(expired, e)
+		if !wasDone {
+			expired = append(expired, e)
+		}
 	}
 	s.mu.Unlock()
 	for _, e := range expired {
@@ -652,6 +657,7 @@ func (s *server) toolPollApproval(a *agent, args map[string]interface{}) (map[st
 // The path must match the approved path and be under an
 // allowed prefix of the approved scope.
 func (s *server) toolReadSecret(a *agent, args map[string]interface{}) (map[string]interface{}, error) {
+	s.expireHandles(s.now())
 	handle, _ := args["handle"].(string)
 	path, _ := args["path"].(string)
 	if !pathRe.MatchString(path) || strings.Contains(path, "..") ||
