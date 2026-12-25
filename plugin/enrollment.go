@@ -14,6 +14,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"github.com/openbao/openbao/sdk/v2/framework"
 	"github.com/openbao/openbao/sdk/v2/logical"
@@ -24,6 +25,7 @@ const (
 	agentsStoragePrefix = "agents/"
 	maxAllowlistEntries = 32
 	maxPolicyNameLength = 128
+	agentAuthFailure    = "agent authentication failed"
 )
 
 // enrolledAgent is the stored enrollment record for one agent.
@@ -289,7 +291,7 @@ func (b *backend) authenticateAgent(ctx context.Context, s logical.Storage, agen
 		return nil, err
 	}
 	if agent == nil || agent.Disabled || !agent.tokenMatchesHash(presented) {
-		return nil, fmt.Errorf("agent authentication failed")
+		return nil, errors.New(agentAuthFailure)
 	}
 	return agent, nil
 }

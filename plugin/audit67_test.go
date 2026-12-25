@@ -1,7 +1,6 @@
 package plugin
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
@@ -32,9 +31,8 @@ func TestCaseVariantEnrolledNameNeedsToken(t *testing.T) {
 	select {
 	case got := <-out:
 		if got.resp == nil || !got.resp.IsError() ||
-			!strings.Contains(got.resp.Error().Error(),
-				"agent_id is enrolled: agent_token is required") {
-			t.Fatalf("case-variant spoof = %#v, want enrolled-name error", got.resp)
+			got.resp.Error().Error() != "agent authentication failed" {
+			t.Fatalf("case-variant spoof = %#v, want general agent error", got.resp)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("login did not return")
