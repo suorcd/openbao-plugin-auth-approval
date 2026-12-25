@@ -20,6 +20,7 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 65534
+        fsGroup: 65534
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -60,7 +61,7 @@ spec:
         - name: secrets
           secret:
             secretName: bao-approval-mcp
-            defaultMode: 0o400
+            defaultMode: 0o440
 ---
 apiVersion: v1
 kind: Service
