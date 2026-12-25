@@ -431,6 +431,7 @@ Each key matches `^[a-z0-9_]{1,32}$`.
 Each value is at most 512 bytes.
 Values must contain only printable ASCII characters.
 Printable ASCII means code points 0x20 to 0x7E.
+The total prompt must be at most 4096 bytes.
 A bad claims map fails before any notification.
 The prompt and review page show each claim.
 The webhook body carries a `claims` object.
