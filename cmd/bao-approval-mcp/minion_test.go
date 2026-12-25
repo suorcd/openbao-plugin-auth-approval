@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -59,9 +60,26 @@ func TestTypedMinionJobSpec(t *testing.T) {
 		`"bao-approval-minion-type":"ssh"`,
 		`"activeDeadlineSeconds":300`,
 		`minion-ssh@sha256:bbbb`,
+		`"fsGroup":65534`,
+		`"defaultMode":288`,
 	} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("typed spec missing %s: %s", want, raw)
 		}
+	}
+}
+
+// TestMinionTemplateUsesReadableSecret covers #153.
+func TestMinionTemplateUsesReadableSecret(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/k3s/minion/job-template.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, "fsGroup: 65534") {
+		t.Fatal("minion template lacks fsGroup 65534")
+	}
+	if !strings.Contains(text, "defaultMode: 0o440") {
+		t.Fatal("minion template secret mode is not 0440")
 	}
 }
