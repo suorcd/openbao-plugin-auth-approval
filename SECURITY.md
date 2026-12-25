@@ -109,14 +109,15 @@ The token stays out of token metadata and responses.
 ## Pending state lives in memory
 
 Pending requests live in one plugin process.
+The plugin forwards work from a performance standby node to the active node.
+The pending state stays on the active node.
 A reload cancels each waiting login.
 A seal or a restart cancels each waiting login.
 An HA step-down cancels each waiting login.
 A client disconnect orphans the prompt.
 The approver tap then finds no request.
-Run one active node for approval mounts.
-Set `callback_base_url` to reach that node.
-The callback URL must reach the node that waits.
+Set `callback_base_url` to a node in the cluster.
+A request to a standby node forwards to the active node.
 
 ## Config is secret
 
