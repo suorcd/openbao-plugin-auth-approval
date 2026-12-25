@@ -335,6 +335,8 @@ The write returns the fresh token one time.
 The old token stops work at once.
 An enrolled name always needs its token at login.
 This rule holds with `require_enrollment=false` too.
+Two agent names that differ only in letter case conflict.
+The plugin refuses the second enrollment.
 An update without a token keeps the current token.
 
 Set `require_enrollment=true` in the mount config.
