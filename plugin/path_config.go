@@ -67,6 +67,10 @@ func pathConfig(b *backend) *framework.Path {
 				Type:        framework.TypeString,
 				Description: "Optional TLS server name override for outbound notifier calls.",
 			},
+			"bind_to_source": {
+				Type:        framework.TypeBool,
+				Description: "Bind issued tokens to the login source address with BoundCIDRs. False disables the binding.",
+			},
 		},
 		Operations: map[logical.Operation]framework.OperationHandler{
 			logical.ReadOperation: &framework.PathOperation{
@@ -108,6 +112,7 @@ func (b *backend) handleConfigRead(ctx context.Context, req *logical.Request, d 
 			"max_pending":        cfg.MaxPending,
 			"require_enrollment": cfg.RequireEnrollment,
 			"require_review":     cfg.RequireReview,
+			"bind_to_source":     cfg.BindToSource,
 			"ca_cert":            cfg.CACert,
 			"tls_server_name":    cfg.TLSServerName,
 		},
@@ -174,6 +179,9 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 	}
 	if _, ok := d.Raw["require_review"]; ok {
 		cfg.RequireReview = d.Get("require_review").(bool)
+	}
+	if _, ok := d.Raw["bind_to_source"]; ok {
+		cfg.BindToSource = d.Get("bind_to_source").(bool)
 	}
 	if _, ok := d.Raw["ca_cert"]; ok {
 		cfg.CACert = d.Get("ca_cert").(string)

@@ -181,6 +181,10 @@ type mountConfig struct {
 	// actions in notifications. The approver must open
 	// the review page to decide.
 	RequireReview bool `json:"require_review"`
+
+	// BindToSource binds issued tokens to the login source
+	// address with BoundCIDRs.
+	BindToSource bool `json:"bind_to_source"`
 }
 
 func (c *mountConfig) effectiveNotifierType() string {

@@ -133,6 +133,16 @@ A valid decision consumes the request one time only.
 A replay of the same body finds no request.
 The token stays out of token metadata and responses.
 
+## Bound source addresses
+
+`bind_to_source=true` sets BoundCIDRs on each issued token.
+Set it on the mount or on a scope.
+The token then works only from that source IP address.
+An IPv4 source gets a /32. An IPv6 source gets a /128.
+The login fails if the source is not an IP address.
+The MCP proxy token binds to the proxy address.
+The proxy spends the token itself, so the binding works.
+
 ## Audit logs
 
 The plugin writes one structured log line for each request.

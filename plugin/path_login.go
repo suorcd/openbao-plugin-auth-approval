@@ -329,6 +329,11 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	if scope != nil {
 		authTemplate.NoDefaultPolicy = scope.NoDefaultPolicy
 	}
+	if cfg.BindToSource || (scope != nil && scope.BindToSource) {
+		if err := bindAuthToSource(authTemplate, remoteAddr); err != nil {
+			return logical.ErrorResponse(err.Error()), nil
+		}
+	}
 	if agent != nil {
 		// The alias ties this token to one identity
 		// entity. An operator can revoke each token
