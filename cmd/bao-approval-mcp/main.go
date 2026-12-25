@@ -55,9 +55,9 @@ type config struct {
 // credential file is also allowed. The file holds the
 // raw credential. The proxy hashes it at start.
 type agentConfig struct {
-	Name                string   `json:"name"`
-	CredentialSHA256    string   `json:"credential_sha256"`
-	CredentialFile      string   `json:"credential_file"`
+	Name                string              `json:"name"`
+	CredentialSHA256    string              `json:"credential_sha256"`
+	CredentialFile      string              `json:"credential_file"`
 	EnrollmentTokenFile string              `json:"enrollment_token_file"`
 	AllowedScopes       []string            `json:"allowed_scopes"`
 	AllowedPaths        map[string][]string `json:"allowed_paths"`
@@ -252,6 +252,7 @@ func newServer(cfg *config, audit io.Writer) (*server, error) {
 		handles: map[string]*handleEntry{}, now: time.Now,
 	}
 	s.executor = &inProcessExecutor{srv: s}
+	seenCreds := map[[32]byte]string{}
 	for _, ac := range cfg.Agents {
 		if ac.Name == "" || ac.EnrollmentTokenFile == "" {
 			return nil, errors.New("each agent needs name and enrollment_token_file")
@@ -288,6 +289,11 @@ func newServer(cfg *config, audit io.Writer) (*server, error) {
 		default:
 			return nil, fmt.Errorf("agent %q needs credential_sha256 or credential_file", ac.Name)
 		}
+		if other, dup := seenCreds[a.credHash]; dup {
+			return nil, fmt.Errorf(
+				"agents %q and %q share one credential", other, ac.Name)
+		}
+		seenCreds[a.credHash] = ac.Name
 		s.agents[ac.Name] = a
 	}
 	return s, nil
