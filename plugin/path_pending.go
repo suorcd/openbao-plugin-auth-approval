@@ -156,7 +156,13 @@ func (s *pendingStore) cancel(id string) bool {
 		return false
 	}
 	entry.decided = true
-	if !entry.async {
+	if entry.async {
+		// Poll reads the state under the store lock. A
+		// cancel is a denial, so the watcher needs no
+		// action.
+		entry.state = "denied"
+		entry.outcome = decision{approved: false}
+	} else {
 		delete(s.entries, id)
 	}
 	s.mu.Unlock()
