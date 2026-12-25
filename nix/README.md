@@ -165,7 +165,7 @@ That path takes POST only, never GET.
 Set `kubernetes_namespace` in the agent config.
 Or pass `-namespace` on the command line.
 Some roles require a namespace in the request.
-The role and namespace ride as verified claims.
+The role and namespace ride as caller claims.
 The scope policy needs update on that path.
 Use `capabilities = ["update"]` for the creds path.
 

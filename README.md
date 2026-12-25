@@ -461,7 +461,7 @@ It also has a Review action.
 The webhook body has a `review_url` field.
 The page shows verified facts in one card.
 It shows caller text in a labeled unverified card.
-Claims appear in a monospace box.
+Claims appear in a monospace box in an unverified card.
 The page works only from mesh-joined devices.
 OpenBao is never on the open web for this plugin.
 The view token gates the page in constant time.
