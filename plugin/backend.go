@@ -117,6 +117,14 @@ func (b *backend) clean(ctx context.Context) {
 	b.clearHTTPClient()
 }
 
+// logApprovalEvent writes one structured audit line.
+func (b *backend) logApprovalEvent(event string, fields ...interface{}) {
+	args := make([]interface{}, 0, len(fields)+2)
+	args = append(args, "event", event)
+	args = append(args, fields...)
+	b.Logger().Info("approval event", args...)
+}
+
 // mountConfig is the stored configuration for one mount. Provider
 // settings join it as an opaque map in #2; credential hygiene
 // over that map lands in #14.
