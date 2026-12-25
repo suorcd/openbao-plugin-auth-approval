@@ -34,6 +34,7 @@ type scopeProfile struct {
 	MaxTTL         int64    `json:"max_ttl_seconds"`
 	TokenNumUses    int      `json:"token_num_uses"`
 	NoDefaultPolicy bool     `json:"no_default_policy"`
+	BindToSource    bool     `json:"bind_to_source"`
 	RequiredClaims  []string `json:"required_claims"`
 }
 
@@ -164,6 +165,8 @@ func pathScopes(b *backend) []*framework.Path {
 					Description: "Token use limit. Zero means no limit. Each authenticated request uses one, including lookup-self."},
 				"no_default_policy": {Type: framework.TypeBool,
 					Description: "Set NoDefaultPolicy on issued tokens. True omits the default policy."},
+				"bind_to_source": {Type: framework.TypeBool,
+					Description: "Bind issued tokens to the login source address with BoundCIDRs."},
 				"required_claims": {Type: framework.TypeCommaStringSlice,
 					Description: "Claim keys each login must supply."},
 			},
@@ -197,6 +200,7 @@ func scopeResponse(scope *scopeProfile) *logical.Response {
 		"max_ttl":         int64(scope.maxTTL().Seconds()),
 		"token_num_uses":    scope.TokenNumUses,
 		"no_default_policy": scope.NoDefaultPolicy,
+		"bind_to_source":    scope.BindToSource,
 		"required_claims":   scope.RequiredClaims,
 	}}
 }
@@ -259,6 +263,9 @@ func (b *backend) handleScopeWrite(ctx context.Context, req *logical.Request, d 
 	}
 	if _, ok := d.Raw["no_default_policy"]; ok {
 		scope.NoDefaultPolicy = d.Get("no_default_policy").(bool)
+	}
+	if _, ok := d.Raw["bind_to_source"]; ok {
+		scope.BindToSource = d.Get("bind_to_source").(bool)
 	}
 	if _, ok := d.Raw["required_claims"]; ok {
 		scope.RequiredClaims = d.Get("required_claims").([]string)

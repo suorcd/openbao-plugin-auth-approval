@@ -173,6 +173,7 @@ It returns a `*_set` boolean value instead.
 | `max_pending` | Pending request cap. Default 16. Maximum 10000. |
 | `require_enrollment` | Require enrolled agent identity. Default false. |
 | `require_review` | Disable direct notification actions. Default false. |
+| `bind_to_source` | Bind issued tokens to the login source address. Default false. |
 | `ca_cert` | Optional PEM CA bundle for notifier calls. |
 | `tls_server_name` | Optional TLS server name for notifier calls. |
 
@@ -423,6 +424,10 @@ Budget uses for each call the helper must make.
 Set two uses for kubectl because the credential lease needs one left.
 The review page offers force single use only when no scope use limit is set.
 Set `no_default_policy=true` to omit the default policy.
+Set `bind_to_source=true` to bind tokens to the source address.
+The mount or the scope can enable the binding.
+The token then works only from that source IP address.
+The MCP proxy token binds to the proxy address.
 The prompt states that identity and group policies also apply.
 
 ## Structured claims
