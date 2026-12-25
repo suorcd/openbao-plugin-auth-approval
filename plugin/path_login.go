@@ -675,6 +675,12 @@ func (b *backend) handlePoll(ctx context.Context, req *logical.Request, d *frame
 	}
 	resp := &logical.Response{Data: map[string]interface{}{
 		"status": result.state}}
+	if result.state == "expired" && result.expiredNow {
+		b.logApprovalEvent("expiry",
+			"request_id", d.Get("request_id").(string),
+			"source_addr", result.sourceAddr,
+			"reason", "timeout")
+	}
 	if result.state == "approved" {
 		// Approval may predate an agent disable, delete,
 		// rotation, or policy change. Recheck before
