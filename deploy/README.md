@@ -37,6 +37,8 @@ Each agent has a concurrency cap.
 A handle expires at the approval timeout plus 5 minutes for collection.
 The proxy then closes the handle and frees its slot.
 Each agent has a rate limit.
+The default rate is 6 requests each minute.
+That matches the plugin agent rate bucket.
 One agent cannot use another agent handle.
 
 ## Risk
@@ -76,7 +78,7 @@ Hash one credential with `sha256sum` before use.
         "read": ["secret/data/app"]
       },
       "max_concurrent": 2,
-      "rate_per_minute": 10
+      "rate_per_minute": 6
     }
   ]
 }

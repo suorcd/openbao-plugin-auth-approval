@@ -79,7 +79,7 @@ type agent struct {
 func (a *agent) allow(now time.Time) bool {
 	limit := a.cfg.RatePerMinute
 	if limit <= 0 {
-		limit = 10
+		limit = 6
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
