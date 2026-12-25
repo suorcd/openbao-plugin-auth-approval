@@ -203,8 +203,7 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 			return nil, err
 		}
 		if enrolled {
-			return logical.ErrorResponse(
-				"agent_id is enrolled: agent_token is required"), nil
+			return logical.ErrorResponse(agentAuthFailure), nil
 		}
 	}
 	claims, err := parseClaims(d.Get("claims").(map[string]interface{}))
