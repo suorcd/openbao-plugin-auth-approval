@@ -241,8 +241,8 @@ func TestLoginNotifierErrorLeavesNoEntry(t *testing.T) {
 		t.Fatalf("login err: %v", err)
 	}
 	if resp == nil || !resp.IsError() ||
-		!strings.Contains(resp.Error().Error(), "bridge down") {
-		t.Fatalf("resp = %#v, want send error", resp)
+		resp.Error().Error() != "send approval request failed" {
+		t.Fatalf("resp = %#v, want general send error", resp)
 	}
 	if b.pending.len() != 0 {
 		t.Fatalf("pending = %d, want 0", b.pending.len())
