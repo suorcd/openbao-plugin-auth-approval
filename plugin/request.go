@@ -103,10 +103,11 @@ func sanitizeReason(raw string) string {
 
 // collapseWhitespace makes text one line. It turns each
 // whitespace character, including Unicode spaces, into
-// one ASCII space. It removes all non-printable and
-// invisible characters. That includes control, bidi,
-// zero-width, line separator, and filler characters.
-// It never truncates. The caller enforces its length limit.
+// one ASCII space. It drops non-printable characters. Any
+// other non-ASCII character keeps its code point text, for
+// example \u3164. A printable character then can not be
+// invisible in the prompt. It never truncates. The caller
+// enforces its length limit.
 func collapseWhitespace(raw string) string {
 	var b strings.Builder
 	lastSpace := true
@@ -114,7 +115,12 @@ func collapseWhitespace(raw string) string {
 		if unicode.IsSpace(r) {
 			r = ' '
 		}
-		if !unicode.IsPrint(r) || isInvisibleRune(r) {
+		if r < 0x20 || r > 0x7e {
+			if !unicode.IsPrint(r) {
+				continue
+			}
+			b.WriteString(escapeUnicode(r))
+			lastSpace = false
 			continue
 		}
 		if r == ' ' && lastSpace {
@@ -124,6 +130,14 @@ func collapseWhitespace(raw string) string {
 		lastSpace = r == ' '
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// escapeUnicode turns one rune into a visible ASCII escape.
+func escapeUnicode(r rune) string {
+	if r <= 0xffff {
+		return fmt.Sprintf("\\u%04X", r)
+	}
+	return fmt.Sprintf("\\U%08X", r)
 }
 
 // normalizeRemoteAddr returns the host part of a peer address.
