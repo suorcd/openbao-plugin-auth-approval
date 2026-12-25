@@ -147,6 +147,7 @@ func (s *pendingStore) cancel(id string) bool {
 	if entry.async && entry.state != "" &&
 		entry.state != "pending" {
 		delete(s.entries, id)
+		entry.signalDone()
 		s.mu.Unlock()
 		return true
 	}
@@ -164,6 +165,7 @@ func (s *pendingStore) cancel(id string) bool {
 		entry.outcome = decision{approved: false}
 	} else {
 		delete(s.entries, id)
+		entry.signalDone()
 	}
 	s.mu.Unlock()
 	entry.decision <- decision{approved: false}
