@@ -117,10 +117,16 @@ func checkRootOwned(path string) error {
 // checkRootOwnedInfo is checkRootOwned on stat data
 // the caller already holds, for example fstat data
 // from an open descriptor. No path lookup repeats.
+// Linux reports mode 0777 for a symlink. A symlink
+// gets the owner check only. The caller checks its
+// parent directory separately.
 func checkRootOwnedInfo(info os.FileInfo, path string) error {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || stat.Uid != 0 {
 		return fmt.Errorf("%s is not owned by root", path)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil
 	}
 	if info.Mode().Perm()&0o022 != 0 {
 		return fmt.Errorf("%s is group or world writable", path)
