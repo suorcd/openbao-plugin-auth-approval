@@ -8,6 +8,7 @@ import (
 // Rate limits for the unauthenticated login path.
 // One caller gets a small burst, then a slow refill.
 // State is bounded. Old caller entries get pruned.
+// The oldest entry leaves when the table is full.
 const (
 	rateBurst        = 4.0
 	rateRefillPerSec = 0.1 // one token each 10 seconds
@@ -46,7 +47,17 @@ func (r *rateLimiter) allow(caller string) bool {
 	bucket, ok := r.buckets[caller]
 	if !ok {
 		if len(r.buckets) >= rateMaxCallers {
-			return false
+			oldestCaller := ""
+			var oldestLast time.Time
+			first := true
+			for key, old := range r.buckets {
+				if first || old.last.Before(oldestLast) {
+					oldestCaller = key
+					oldestLast = old.last
+					first = false
+				}
+			}
+			delete(r.buckets, oldestCaller)
 		}
 		bucket = &rateBucket{tokens: rateBurst, last: now}
 		r.buckets[caller] = bucket
