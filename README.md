@@ -61,6 +61,7 @@ Extract the release tarball first.
 The register hash covers the extracted binary.
 It does not cover the tarball archive.
 Release `checksums.txt` hashes each archive.
+Release `checksums.txt.bundle` holds its signature and certificate.
 Do not copy a hash from that file.
 Compute the hash on the extracted binary.
 Put the binary in the OpenBao plugin directory.
