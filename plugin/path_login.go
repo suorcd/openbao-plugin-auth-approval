@@ -291,6 +291,10 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	}
 	approvalReq.ReviewURL = reviewBase + "?view_token=" + entry.viewToken()
 	approvalReq.DisableDirectActions = cfg.RequireReview
+	if len(FormatPrompt(approvalReq)) > maxPromptBytes {
+		return logical.ErrorResponse(
+			fmt.Sprintf("approval prompt is too large: at most %d bytes", maxPromptBytes)), nil
+	}
 	entry.request = approvalReq
 	entry.expiresAt = entry.createdAt.Add(cfg.approvalTimeout())
 	metadata := map[string]string{

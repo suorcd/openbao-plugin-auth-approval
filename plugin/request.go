@@ -14,6 +14,7 @@ import (
 const (
 	maxAgentIDLength = 64
 	maxReasonLength  = 256
+	maxPromptBytes   = 4096
 )
 
 // VerifiedScope holds server-verified facts for one request.

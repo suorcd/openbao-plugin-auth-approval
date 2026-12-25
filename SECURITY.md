@@ -179,6 +179,7 @@ are that explicit opt-in. Do not enable them by default.
 
 Claims are caller-supplied values.
 Validation bounds them, but it does not prove them.
+The plugin caps the total prompt size at 4096 bytes.
 The human approves the exact claim values shown.
 Token metadata then binds the token to those values.
 A helper must still check the claim against its own input.
