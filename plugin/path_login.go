@@ -312,6 +312,9 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		Renewable:   false,
 		DisplayName: approvalReq.Caller.AgentID,
 		Metadata:    metadata,
+		// A batch token ignores the use limit. A service
+		// token honors it, so the prompt is true.
+		TokenType: logical.TokenTypeService,
 	}
 	if agent != nil {
 		// The alias ties this token to one identity
