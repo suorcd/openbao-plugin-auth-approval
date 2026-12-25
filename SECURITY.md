@@ -54,8 +54,11 @@ The prompt marks both values as unverified.
 The prompt shows server-verified facts separately.
 Verified facts are the mount and the policies.
 Verified facts are the token lifetime and source address.
-The source address is the direct peer address.
-Forwarded headers are ignored in the alpha release.
+The source address is the address that OpenBao reports.
+It is the direct peer by default.
+OpenBao can replace it with a forwarded address.
+That happens when `x_forwarded_for_authorized_addrs` is set.
+Use that setting only for trusted proxy addresses.
 
 An approval is a human decision only.
 It is not proof of who is asking.
