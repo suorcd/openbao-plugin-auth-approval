@@ -317,6 +317,9 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		// token honors it, so the prompt is true.
 		TokenType: logical.TokenTypeService,
 	}
+	if scope != nil {
+		authTemplate.NoDefaultPolicy = scope.NoDefaultPolicy
+	}
 	if agent != nil {
 		// The alias ties this token to one identity
 		// entity. An operator can revoke each token

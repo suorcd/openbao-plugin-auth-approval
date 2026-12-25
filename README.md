@@ -347,6 +347,8 @@ bao write auth/approval/login \
 The prompt shows the enrolled agent as a verified fact.
 Approval issues the agent allowed policies.
 It does not issue the mount policies for an enrolled agent.
+OpenBao also attaches identity and group policies to the token.
+Do not attach policies to the agent identity entity or its groups.
 A presented token is always checked.
 A bad token never falls back to the self-asserted flow.
 With `require_enrollment=false`, a login with no token
@@ -405,6 +407,8 @@ Each authenticated request uses one use.
 That includes `auth/token/lookup-self`.
 A one-use token burns its use on a lookup-self check.
 Budget uses for each call the helper must make.
+Set `no_default_policy=true` to omit the default policy.
+The prompt states that identity and group policies also apply.
 
 ## Structured claims
 

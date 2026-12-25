@@ -32,8 +32,9 @@ type scopeProfile struct {
 	Policies       []string `json:"policies"`
 	DefaultTTL     int64    `json:"default_ttl_seconds"`
 	MaxTTL         int64    `json:"max_ttl_seconds"`
-	TokenNumUses   int      `json:"token_num_uses"`
-	RequiredClaims []string `json:"required_claims"`
+	TokenNumUses    int      `json:"token_num_uses"`
+	NoDefaultPolicy bool     `json:"no_default_policy"`
+	RequiredClaims  []string `json:"required_claims"`
 }
 
 func (s *scopeProfile) defaultTTL() time.Duration {
@@ -161,6 +162,8 @@ func pathScopes(b *backend) []*framework.Path {
 					Description: "Hard token lifetime cap in seconds. Default 900."},
 				"token_num_uses": {Type: framework.TypeInt,
 					Description: "Token use limit. Zero means no limit. Each authenticated request uses one, including lookup-self."},
+				"no_default_policy": {Type: framework.TypeBool,
+					Description: "Set NoDefaultPolicy on issued tokens. True omits the default policy."},
 				"required_claims": {Type: framework.TypeCommaStringSlice,
 					Description: "Claim keys each login must supply."},
 			},
@@ -192,8 +195,9 @@ func scopeResponse(scope *scopeProfile) *logical.Response {
 		"policies":        scope.Policies,
 		"default_ttl":     int64(scope.defaultTTL().Seconds()),
 		"max_ttl":         int64(scope.maxTTL().Seconds()),
-		"token_num_uses":  scope.TokenNumUses,
-		"required_claims": scope.RequiredClaims,
+		"token_num_uses":    scope.TokenNumUses,
+		"no_default_policy": scope.NoDefaultPolicy,
+		"required_claims":   scope.RequiredClaims,
 	}}
 }
 
@@ -252,6 +256,9 @@ func (b *backend) handleScopeWrite(ctx context.Context, req *logical.Request, d 
 	}
 	if _, ok := d.Raw["token_num_uses"]; ok {
 		scope.TokenNumUses = d.Get("token_num_uses").(int)
+	}
+	if _, ok := d.Raw["no_default_policy"]; ok {
+		scope.NoDefaultPolicy = d.Get("no_default_policy").(bool)
 	}
 	if _, ok := d.Raw["required_claims"]; ok {
 		scope.RequiredClaims = d.Get("required_claims").([]string)

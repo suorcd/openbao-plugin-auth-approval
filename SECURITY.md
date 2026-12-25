@@ -68,6 +68,10 @@ The agent presents its enrollment token at login.
 The plugin checks the token hash before any notification.
 The prompt then shows the enrolled agent as verified.
 Approval issues only that agent allowed policies.
+An enrolled login gets an entity alias.
+OpenBao also attaches entity and group policies to the token.
+Do not attach policies to these entities.
+The prompt states that identity and group policies also apply.
 A presented token is always checked.
 A bad token never falls back to the self-asserted flow.
 Agent administration needs a root token or sudo capability.
@@ -148,6 +152,8 @@ Only an enrolled agent with the scope in `allowed_scopes`
 can request it. The check runs before any notification.
 The lifetime cap and use limit come from the scope.
 The caller cannot raise either limit.
+A scope can set `no_default_policy=true`.
+That option omits the default policy from issued tokens.
 Scope administration needs a root token or sudo capability.
 
 ## Review page
