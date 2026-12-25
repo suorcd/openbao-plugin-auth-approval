@@ -52,9 +52,10 @@ type VerifiedScope struct {
 	// Zero means no limit.
 	TokenNumUses int
 
-	// RemoteAddr is the peer address host, with no port.
-	// It is the Nebula overlay address of the caller.
-	// Forwarded headers are ignored in the alpha release.
+	// RemoteAddr is the source address host, with no port.
+	// It is the address that OpenBao reports for the connection.
+	// OpenBao can replace it with a forwarded address when
+	// x_forwarded_for_authorized_addrs is set.
 	RemoteAddr string
 }
 
@@ -141,11 +142,11 @@ func escapeUnicode(r rune) string {
 	return fmt.Sprintf("\\U%08X", r)
 }
 
-// normalizeRemoteAddr returns the host part of a peer address.
+// normalizeRemoteAddr returns the host part of a source address.
 // It parses "host:port" and bracketed IPv6 "[fd00::1]:54321".
 // It returns an empty string for an empty input.
 // It returns the input unchanged if parsing fails.
-// Forwarded headers never reach this function.
+// It reads no forwarded header. OpenBao sets the input.
 func normalizeRemoteAddr(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -176,8 +177,8 @@ func buildApprovalRequest(cfg *mountConfig, req *logical.Request, requestID, age
 	if req != nil {
 		mountPoint = req.MountPoint
 		if req.Connection != nil {
-			// Ignore forwarded headers. The direct mesh
-			// listener is the alpha assumption.
+			// OpenBao sets RemoteAddr. It applies
+			// forwarded headers only for configured ranges.
 			remoteAddr = normalizeRemoteAddr(req.Connection.RemoteAddr)
 		}
 	}
