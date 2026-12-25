@@ -34,10 +34,12 @@ type decision struct {
 }
 
 type pendingEntry struct {
-	id        string
-	agentID   string
-	createdAt time.Time
-	decision  chan decision
+	id         string
+	agentID    string
+	sourceAddr string
+	agentName  string
+	createdAt  time.Time
+	decision   chan decision
 
 	// notifierType names the provider that sent the
 	// prompt. The admin listing shows it (#17).
@@ -121,6 +123,12 @@ func tokenMatches(want, got string) bool {
 	return subtle.ConstantTimeCompare([]byte(want), []byte(got)) == 1
 }
 
+// Pending caps per source address and per enrolled agent.
+const (
+	maxPendingPerSource = 4
+	maxPendingPerAgent  = 8
+)
+
 // pendingStore holds pending requests in memory.
 // Pending state does not survive a plugin reload.
 // A reload cancels each waiting login. See backend Clean.
@@ -149,6 +157,28 @@ func (s *pendingStore) addBounded(entry *pendingEntry, max int) bool {
 	defer s.mu.Unlock()
 	if _, exists := s.entries[entry.id]; exists {
 		return false
+	}
+	if entry.sourceAddr != "" {
+		count := 0
+		for _, old := range s.entries {
+			if old.sourceAddr == entry.sourceAddr {
+				count++
+			}
+		}
+		if count >= maxPendingPerSource {
+			return false
+		}
+	}
+	if entry.agentName != "" {
+		count := 0
+		for _, old := range s.entries {
+			if old.agentName == entry.agentName {
+				count++
+			}
+		}
+		if count >= maxPendingPerAgent {
+			return false
+		}
 	}
 	if max > 0 && len(s.entries) >= max {
 		evicted := false

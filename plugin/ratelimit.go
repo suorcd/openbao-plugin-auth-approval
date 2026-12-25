@@ -77,6 +77,30 @@ func (r *rateLimiter) allow(caller string) bool {
 	return true
 }
 
+// refund returns one token to a caller bucket.
+// It is used when a valid enrolled token replaces a source bucket entry.
+func (r *rateLimiter) refund(caller string) {
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	bucket, ok := r.buckets[caller]
+	if !ok {
+		return
+	}
+	elapsed := now.Sub(bucket.last).Seconds()
+	if elapsed > 0 {
+		bucket.tokens += elapsed * rateRefillPerSec
+		if bucket.tokens > rateBurst {
+			bucket.tokens = rateBurst
+		}
+		bucket.last = now
+	}
+	bucket.tokens++
+	if bucket.tokens > rateBurst {
+		bucket.tokens = rateBurst
+	}
+}
+
 func (r *rateLimiter) pruneLocked(now time.Time) {
 	if len(r.buckets) < rateMaxCallers {
 		return

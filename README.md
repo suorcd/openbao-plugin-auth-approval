@@ -258,6 +258,9 @@ Poll returns `pending`, `approved`, `denied`, or `expired`.
 An approved poll returns the token one time only.
 Polling never extends the approval timeout.
 The pending cap and rate limits apply unchanged.
+Each source address has a cap of 4 pending requests.
+Each enrolled agent has a cap of 8 pending requests.
+A valid enrolled token uses an agent rate bucket.
 Treat the poll token as a secret.
 Only the requesting agent should hold it.
 
