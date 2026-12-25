@@ -56,16 +56,25 @@ func TestSanitizeReasonRemovesInvisibleCharacters(t *testing.T) {
 	}
 }
 
-func TestSanitizeReasonRemovesInvisibleGlyphCharacters(t *testing.T) {
+func TestSanitizeReasonShowsInvisibleGlyphCharacters(t *testing.T) {
 	raw := "deploy\u3164\u2800\u034f\u115f\uFE0F now"
 	got := sanitizeReason(raw)
-	for _, r := range []rune{'\u3164', '\u2800', '\u034f', '\u115f', '\ufe0f'} {
-		if strings.ContainsRune(got, r) {
-			t.Fatalf("sanitizeReason kept %U: %q", r, got)
+	want := `deploy\u3164\u2800\u034F\u115F\uFE0F now`
+	if got != want {
+		t.Fatalf("sanitizeReason = %q, want %q", got, want)
+	}
+	for _, r := range got {
+		if r < 0x20 || r > 0x7e {
+			t.Fatalf("sanitizeReason is not printable ASCII: %q (%U)", got, r)
 		}
 	}
-	if got != "deploy now" {
-		t.Fatalf("sanitizeReason = %q, want %q", got, "deploy now")
+}
+
+func TestSanitizeReasonEscapesHighPlaneCharacter(t *testing.T) {
+	got := sanitizeReason("deploy\U00013441 now")
+	want := `deploy\U00013441 now`
+	if got != want {
+		t.Fatalf("sanitizeReason = %q, want %q", got, want)
 	}
 }
 
