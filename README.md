@@ -272,10 +272,15 @@ Enrollment binds one agent name to a secret token.
 It also binds the name to allowed policies and scopes.
 Agent administration needs a root token or sudo capability.
 Scope administration needs the same capability.
+A config write also needs a root token or sudo capability.
 This example policy grants that capability.
 It grants no other access.
 
 ```hcl
+path "auth/approval/config" {
+  capabilities = ["read", "update", "sudo"]
+}
+
 path "auth/approval/agents" {
   capabilities = ["list", "sudo"]
 }
