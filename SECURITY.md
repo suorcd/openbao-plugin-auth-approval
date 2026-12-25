@@ -31,6 +31,9 @@ Any host that can reach the listener can call login.
 That host can trigger an approval prompt.
 That host can assert any `agent_id` value.
 Rate limits bound the prompt rate per source address.
+A valid enrolled token uses the agent rate bucket instead.
+A source address can hold at most 4 pending requests.
+An enrolled agent can hold at most 8 pending requests.
 A pending cap bounds the total waiting requests.
 A refused login sends no notification.
 

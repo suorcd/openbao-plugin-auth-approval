@@ -155,11 +155,12 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		return nil, err
 	}
 	entry := &pendingEntry{
-		id:        requestID,
-		createdAt: time.Now(),
-		decision:  make(chan decision, 1),
-		done:      make(chan struct{}),
-		secret:    secret,
+		id:         requestID,
+		sourceAddr: remoteAddr,
+		createdAt:  time.Now(),
+		decision:   make(chan decision, 1),
+		done:       make(chan struct{}),
+		secret:     secret,
 	}
 	actionToken := entry.actionToken()
 	approveBody := map[string]interface{}{
@@ -186,6 +187,11 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 		agent, err = b.authenticateAgent(ctx, req.Storage, cleanID, presentedToken)
 		if err != nil {
 			return logical.ErrorResponse(err.Error()), nil
+		}
+		b.limiter.refund(remoteAddr)
+		if !b.limiter.allow("agent:" + agent.Name) {
+			return logical.ErrorResponse(
+				"too many login requests: slow down and try again"), nil
 		}
 		if len(agent.AllowedPolicies) == 0 && d.Get("scope").(string) == "" {
 			return logical.ErrorResponse(
@@ -334,6 +340,7 @@ func (b *backend) handleLogin(ctx context.Context, req *logical.Request, d *fram
 	if agent != nil {
 		entry.enrolledName = agent.Name
 		entry.enrolledTokenHash = agent.TokenHash
+		entry.agentName = agent.Name
 	}
 	if scope != nil {
 		entry.scopeName = scope.Name
