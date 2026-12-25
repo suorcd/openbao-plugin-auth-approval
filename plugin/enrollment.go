@@ -257,6 +257,10 @@ func (b *backend) handleAgentWrite(ctx context.Context, req *logical.Request, d 
 }
 
 func (b *backend) handleAgentDelete(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	// Serialize with an in-flight agent write, so an update
+	// can not store the record again after this delete.
+	b.writeMu.Lock()
+	defer b.writeMu.Unlock()
 	name, err := sanitizeAgentID(d.Get("name").(string))
 	if err != nil {
 		return logical.ErrorResponse(err.Error()), nil
