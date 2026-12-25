@@ -270,6 +270,9 @@ func (b *backend) handleScopeWrite(ctx context.Context, req *logical.Request, d 
 }
 
 func (b *backend) handleScopeDelete(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	// Serialize with an in-flight scope write.
+	b.writeMu.Lock()
+	defer b.writeMu.Unlock()
 	name, err := sanitizeAgentID(d.Get("name").(string))
 	if err != nil {
 		return logical.ErrorResponse(err.Error()), nil
