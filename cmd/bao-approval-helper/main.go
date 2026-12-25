@@ -607,7 +607,16 @@ func resolveExe(name string) (string, error) {
 var (
 	sshPrincipalPattern = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
 	sshTargetPattern    = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
+	sshRolePattern      = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$`)
 )
+
+// validateSSHRole checks the role claim and URL path segment.
+func validateSSHRole(role string) error {
+	if !sshRolePattern.MatchString(role) || strings.Contains(role, "..") {
+		return fmt.Errorf("ssh role %q is not valid", role)
+	}
+	return nil
+}
 
 // validateSSHPrincipal refuses flag injection. A leading
 // hyphen could turn the destination into an ssh option.
@@ -715,14 +724,6 @@ func runSSH(cfg *config, c *client, principal, target string, rest []string) err
 	if err != nil {
 		return err
 	}
-	_, keyPath, publicKey, cleanup, err := makeSSHKeypair()
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
-	defer watchSignals(sigs, cleanup, os.Exit)()
 	scope := cfg.SSHScope
 	if scope == "" {
 		scope = "ssh"
@@ -731,11 +732,23 @@ func runSSH(cfg *config, c *client, principal, target string, rest []string) err
 	if role == "" {
 		role = "agent"
 	}
+	if err := validateSSHRole(role); err != nil {
+		return err
+	}
+	_, keyPath, publicKey, cleanup, err := makeSSHKeypair()
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	defer watchSignals(sigs, cleanup, os.Exit)()
 	token, err := c.login(scope, map[string]string{
 		"target":          target,
 		"principal":       principal,
 		"command":         command,
 		"target_enforced": "false",
+		"role":            role,
 	}, "ssh to "+target+" as "+principal)
 	if err != nil {
 		return err
