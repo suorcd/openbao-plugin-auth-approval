@@ -73,7 +73,7 @@ func TestReviewPageReferrerAndSingleUseCheckbox(t *testing.T) {
 		t.Fatal("single-use scope still shows force checkbox")
 	}
 	multi := render(3)
-	if !strings.Contains(multi, "force_single_use") {
-		t.Fatal("multi-use scope hides force checkbox")
+	if strings.Contains(multi, "force_single_use") {
+		t.Fatal("multi-use scope shows force checkbox")
 	}
 }

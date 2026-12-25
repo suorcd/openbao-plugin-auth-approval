@@ -417,6 +417,8 @@ Each authenticated request uses one use.
 That includes `auth/token/lookup-self`.
 A one-use token burns its use on a lookup-self check.
 Budget uses for each call the helper must make.
+Set two uses for kubectl because the credential lease needs one left.
+The review page offers force single use only when no scope use limit is set.
 Set `no_default_policy=true` to omit the default policy.
 The prompt states that identity and group policies also apply.
 

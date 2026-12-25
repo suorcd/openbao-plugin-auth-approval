@@ -159,8 +159,10 @@ A stray line on standard output breaks kubectl.
 `interactiveMode: Never` closes standard input.
 Approval still works through the notification.
 Give kubectl a timeout past the approval wait.
-Set the scope `token_num_uses` to 1.
-The one use spends at `kubernetes/creds/<role>`.
+Set the scope `token_num_uses` to 2 for kubectl.
+OpenBao refuses a leased secret on the last token use.
+The credential request spends one use and leaves one use.
+The review page does not offer force single use for this scope.
 That path takes POST only, never GET.
 Set `kubernetes_namespace` in the agent config.
 Or pass `-namespace` on the command line.

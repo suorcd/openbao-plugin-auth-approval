@@ -185,7 +185,8 @@ That authority ends at decision or expiry.
 Treat the review URL as a secret until then.
 All caller text is HTML-escaped by html/template.
 The form posts the action token to the callback path.
-Reviewer overrides can only lower lifetime or uses.
+Reviewer overrides can lower lifetime only.
+Force single use applies only when the scope sets no use limit.
 Exposure beyond the Nebula mesh needs operator opt-in.
 Listener public routes and mount allowed public paths
 are that explicit opt-in. Do not enable them by default.
