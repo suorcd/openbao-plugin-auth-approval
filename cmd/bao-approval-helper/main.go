@@ -350,10 +350,39 @@ func (c *client) lookupMeta(token string) (map[string]string, error) {
 	return meta, nil
 }
 
+var (
+	kubeRolePattern      = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$`)
+	kubeNamespacePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+)
+
+// validateKubeRole checks the role claim and URL path segment.
+func validateKubeRole(role string) error {
+	if !kubeRolePattern.MatchString(role) || strings.Contains(role, "..") {
+		return fmt.Errorf("kubernetes role %q is not valid", role)
+	}
+	return nil
+}
+
+// validateKubeNamespace checks the namespace claim value.
+func validateKubeNamespace(namespace string) error {
+	if !kubeNamespacePattern.MatchString(namespace) {
+		return fmt.Errorf("kubernetes namespace %q is not valid", namespace)
+	}
+	return nil
+}
+
 // kubectlCredential approves, spends the token at the
 // kubernetes secrets engine, and renders ExecCredential
 // JSON. Denial returns no JSON and an error.
 func (c *client) kubectlCredential(scope, role, namespace string) ([]byte, error) {
+	if err := validateKubeRole(role); err != nil {
+		return nil, err
+	}
+	if namespace != "" {
+		if err := validateKubeNamespace(namespace); err != nil {
+			return nil, err
+		}
+	}
 	// Role and namespace are claims. The approver sees
 	// verified values, not only reason text.
 	claims := map[string]string{"role": role}
