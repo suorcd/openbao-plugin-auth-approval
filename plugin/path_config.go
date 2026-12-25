@@ -132,6 +132,9 @@ func (b *backend) handleConfigWrite(ctx context.Context, req *logical.Request, d
 	// check keeps the intent clear and SDK-proof.
 	if _, ok := d.Raw["token_policies"]; ok {
 		cfg.TokenPolicies = d.Get("token_policies").([]string)
+		if err := validateNameList("token_policies", cfg.TokenPolicies); err != nil {
+			return logical.ErrorResponse(err.Error()), nil
+		}
 	}
 	if _, ok := d.Raw["token_ttl"]; ok {
 		cfg.TokenTTLSeconds = int64(d.Get("token_ttl").(int))
