@@ -199,6 +199,8 @@ A digest claim only helps if the helper recomputes it.
 
 ## Async poll
 
+OpenBao stops a sync login after 90 seconds.
+Use async mode for a wait above 90 seconds.
 The poll token is a per-request capability token.
 It differs from the action and view tokens.
 A wrong poll token collects nothing.
