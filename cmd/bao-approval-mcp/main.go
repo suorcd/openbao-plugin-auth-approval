@@ -1016,6 +1016,23 @@ func loadConfig(path string) (*config, error) {
 	return cfg, nil
 }
 
+// newHTTPServer builds the proxy HTTP server with bounded
+// timeouts for slow clients and idle connections.
+func newHTTPServer(cfg *config, handler http.Handler) *http.Server {
+	listen := cfg.Listen
+	if listen == "" {
+		listen = "127.0.0.1:8471"
+	}
+	return &http.Server{
+		Addr:              listen,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+}
+
 func main() {
 	configPath := flag.String("config", "/etc/bao-approval-mcp/config.json", "config file path")
 	stdioAgent := flag.String("stdio-agent", "", "serve stdio MCP as this agent")
@@ -1042,14 +1059,7 @@ func main() {
 		}
 		return
 	}
-	listen := cfg.Listen
-	if listen == "" {
-		listen = "127.0.0.1:8471"
-	}
-	httpSrv := &http.Server{
-		Addr: listen, Handler: srv.httpHandler(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	httpSrv := newHTTPServer(cfg, srv.httpHandler())
 	if cfg.ClientCA != "" {
 		pemBytes, err := os.ReadFile(cfg.ClientCA)
 		if err != nil {
