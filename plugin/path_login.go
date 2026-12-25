@@ -580,7 +580,7 @@ func applyDecision(template *logical.Auth, dec decision) *logical.Auth {
 	if dec.ttlOverride > 0 && dec.ttlOverride < auth.TTL {
 		auth.TTL = dec.ttlOverride
 	}
-	if dec.forceSingleUse {
+	if dec.forceSingleUse && auth.NumUses == 0 {
 		auth.NumUses = 1
 	}
 	return &auth
