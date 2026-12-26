@@ -1,7 +1,7 @@
 # Architecture and data flow diagrams
 
-This page holds the Mermaid JS diagrams for the repository.
-The target `cmd-proxyd` and minion view is planned. It is marked as planned.
+This page holds the Mermaid JS diagrams for the plugin repository.
+The command proxy and minion diagrams live in `suorcd/cmd-proxyd`.
 
 ## Component architecture
 
@@ -17,12 +17,6 @@ flowchart LR
   Approver -->|direct action| OpenBao
   OpenBao -->|approved token| Agent
   Helper[bao-approval-helper] -->|login, sign, creds| OpenBao
-  MCP[bao-approval-mcp proxy] -->|login, poll| OpenBao
-  MCP -->|approved token stays inside| MCP
-  MCP -->|Audit log| Audit[(Proxy audit stream)]
-  MinionTemplate[Minion Job template: planned executor] -.-> MCP
-  CmdProxyd[cmd-proxyd master: planned] -.->|split target| MCP
-  CmdProxydMinion[cmd-proxyd-minion: planned] -.-> CmdProxyd
 ```
 
 ## Login approval flow
@@ -124,66 +118,14 @@ flowchart LR
 flowchart TD
   Flake[Nix flake] --> PluginPkg[Plugin binary]
   Flake --> HelperPkg[Helper binary]
-  Flake --> MCPPkg[MCP proxy binary and image]
   Flake --> Module[NixOS helper module]
   Module --> PrivCfg["/etc/bao-approval-helper/config.json mode 0400"]
   Module --> AgentCfg["/etc/bao-approval-helper/agent.json mode 0444"]
   Module --> Doas[doas rule for priv helper]
-  MCPPkg --> K3s[Kubernetes Deployment and Service]
-  K3s --> NetPol[NetworkPolicy: agent pods and OpenBao only]
-  K3s --> Secret["Secret mount: fsGroup 65534, mode 0440"]
-  K3s -.-> MinionTemplate["Minion Job template: planned one-shot executor"]
-```
-
-## Planned cmd-proxyd and one-shot minion flow
-
-```mermaid
-sequenceDiagram
-  participant A as Agent
-  participant C as Client adapter
-  participant D as cmd-proxyd master
-  participant P as Approval provider
-  participant Q as Master task queue
-  participant K as Kubernetes Job API
-  participant M as cmd-proxyd-minion
-  participant T as Target or OpenBao
-  participant L as Audit log
-
-  A->>C: execute(scope, typed operation, args)
-  C->>D: submit request
-  D->>L: log request metadata only
-  D->>P: request approval
-  P-->>D: decision and approved token in master only
-  alt Approved
-    D->>L: log decision and credential issue metadata
-    D->>Q: enqueue one bounded task
-    Q->>K: create one Job, one short-lived secret, one deadline
-    K->>M: start one minion pod
-    M->>M: read one task and one short-lived credential
-    M->>T: run one command
-    T-->>M: output and exit code
-    M-->>D: bounded result through result channel
-    D->>L: log command metadata, exit code, output policy
-    D->>K: delete secret and Job after result or deadline
-    D-->>C: bounded result only, never the token
-    C-->>A: result
-  else Denied or expired
-    P-->>D: denial or expiry
-    D->>L: log decision
-    D-->>C: failure
-    C-->>A: failure
-  end
 ```
 
 ## Diagram notes
 
-- The current executor runs inside the MCP proxy process.
-- The minion Job manifest is a template only in the current tree.
-- The `cmd-proxyd` flow is the planned architecture in issue #177.
-- The OpenBao plugin is one optional approval and policy provider.
-- The core needs one approval provider and one credential provider.
-- The master holds approved tokens and target credentials.
-- The minion gets one task and one short-lived credential.
-- Output logging follows the scope policy. The default is metadata only.
+- The command proxy and minion diagrams are in `suorcd/cmd-proxyd`.
 - Pending state is memory of one node.
 - Notifier and callback URLs require HTTPS except on loopback.

@@ -1,7 +1,7 @@
 # cmd-proxyd split plan
 
 This page records the plan in issue #177.
-No split code has moved yet.
+The first move is complete. The new repository `suorcd/cmd-proxyd` holds the former MCP proxy.
 
 ## Decisions
 
@@ -72,16 +72,18 @@ A scope policy can enable encrypted output storage.
 Encrypted output storage needs retention and access controls.
 The exact redaction rules are an open decision.
 
-## Current gap
+## Initial state of cmd-proxyd
 
-- `cmd/bao-approval-mcp/` is a standalone MCP proxy.
+- The new repository starts with the former `cmd/bao-approval-mcp/` code under `cmd/cmd-proxyd/`.
+- The Go module path is `github.com/suorcd/cmd-proxyd`.
+- The current alpha master still speaks MCP only.
 - Its executor interface has only `ReadSecret(token, path)`.
 - Its default and only active executor is `inProcessExecutor`.
 - `executor.go` has a minion Job manifest template and catalog types.
 - No code creates Jobs, dispatches commands, collects results, or manages a pool.
 - The agent does not get the token today, but the operation set is narrow.
-- The proxy process holds the issued token in memory.
-- No credential broker, generic command queue, or output audit policy exists yet.
+- The master holds the issued token in memory.
+- No provider-neutral core, credential broker, generic command queue, or output audit policy exists yet.
 
 ## Project 1: OpenBao plugin
 
@@ -92,6 +94,7 @@ Keep these parts in this repository as the optional OpenBao integration:
 - `cmd/bao-approval-helper/` and the NixOS helper module.
 - Plugin-specific tests, release workflow, and docs.
 
+The MCP proxy code and MCP deployment manifests moved to `suorcd/cmd-proxyd`.
 The plugin must not gain Kubernetes or executor dependencies.
 The plugin is not a dependency of `cmd-proxyd` core.
 The plugin is the policy source of truth for OpenBao tokens only.
@@ -101,7 +104,7 @@ The scope owns policies, claims, limits, and approval state for OpenBao.
 
 ## Project 2: cmd-proxyd
 
-Move or build these parts in a new repository:
+The new repository has these parts or will add them:
 
 - The `cmd-proxyd` master daemon and its provider interfaces.
 - The provider-neutral approval and policy contract.
@@ -169,9 +172,9 @@ They share the task protocol, images, and Job lifecycle.
 
 1. Fix open plugin bugs #170, #171, #174, and #175 in the optional plugin repository.
 2. Write the provider-neutral approval, credential, and skill contracts and decision record.
-3. Create the new `cmd-proxyd` project and copy the MCP proxy code, tests, manifests, and images.
-4. Move issues #172, #173, and #176 to the new project.
-5. Split issue #158: plugin diagrams stay here, and `cmd-proxyd` and minion diagrams go to the new project.
+3. Done: Create `suorcd/cmd-proxyd` and move the MCP proxy code, tests, manifests, and images.
+4. Done: Move issues #172, #173, and #176 to `suorcd/cmd-proxyd`.
+5. Done: Move the `cmd-proxyd` and minion diagrams to the new project. Plugin diagrams stay here.
 6. Build the `cmd-proxyd` core with an in-process fake executor and contract tests.
 7. Build the one-shot `cmd-proxyd-minion` runtime and typed operation images.
 8. Build the master Job queue, secret lifecycle, result capture, and reconciler.
@@ -180,7 +183,7 @@ They share the task protocol, images, and Job lifecycle.
 11. Build the audit log and output policy controls.
 12. Test with a fake Kubernetes API and then a live test cluster.
 13. Release the new project.
-14. Remove `cmd/bao-approval-mcp` and MCP deployment docs from this repository.
+14. Done: Remove `cmd/bao-approval-mcp` and MCP deployment docs from this repository.
 
 ## Open decisions
 
@@ -194,4 +197,4 @@ They share the task protocol, images, and Job lifecycle.
 - Decide secret redaction rules for command arguments and output.
 - Decide how credential types map to provider adapters.
 
-This is a plan only. No split code has moved yet.
+The split is in progress.

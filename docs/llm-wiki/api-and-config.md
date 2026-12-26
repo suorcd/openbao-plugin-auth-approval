@@ -137,37 +137,9 @@ All notifier URLs require HTTPS except loopback IPs.
 They reject a query or fragment.
 The outbound client uses TLS 1.2 minimum and refuses redirects.
 
-## MCP proxy config
+## Command proxy config
 
-| Field | Default | Rule |
-| --- | --- | --- |
-| `listen` | `127.0.0.1:8471` | Plain HTTP needs loopback or `allow_plain_http`. |
-| `bao_addr` | required | HTTPS or loopback HTTP. |
-| `mount` | `auth/approval` | OpenBao auth mount. |
-| `ca_cert_file` | empty | Trusted regular file. |
-| `tls_cert_file` and `tls_key_file` | empty | Must be set together. |
-| `client_ca_file` | empty | Requires TLS cert and key. |
-| `allow_plain_http` | false | Needed for non-loopback plain listener. |
-| `agents` | required | At least one agent. |
-| `minions` | empty | Catalog and scope type map for the template. |
-
-Agent fields:
-
-- `name`: required.
-- `credential_sha256` or `credential_file`: required. One credential per agent.
-- `enrollment_token_file`: required. Checked as a secret file.
-- `allowed_scopes`: list of scope names.
-- `allowed_paths`: map of scope to allowed path prefixes.
-- `max_concurrent`: default 2.
-- `rate_per_minute`: default 6.
-
-Denied path roots are `auth`, `sys`, `identity`, and `cubbyhole`.
-
-MCP tools:
-
-- `request_approval`: required scope, path, reason; optional claims and TTL.
-- `poll_approval`: required handle.
-- `read_secret`: required handle and exact approved path.
+The command proxy config and MCP tools moved to `suorcd/cmd-proxyd`.
 
 ## Helper config and flags
 

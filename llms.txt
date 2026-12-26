@@ -1,13 +1,13 @@
 # OpenBao Approval Plugin
 
-> OpenBao auth plugin for human-in-the-loop approval of agent logins, with ntfy and webhook notifiers, client helpers, and an MCP proxy.
+> OpenBao auth plugin for human-in-the-loop approval of agent logins, with ntfy and webhook notifiers and client helpers. The command proxy daemon is in `suorcd/cmd-proxyd`.
 
 ## Core docs
 
 - [LLM wiki index](docs/llm-wiki/README.md): compact project context for LLM agents.
 - [Architecture](docs/llm-wiki/architecture.md): components, storage, deployment, and code map.
 - [Flows](docs/llm-wiki/flows.md): login, approval, review, poll, enrollment, scope, notifier, and helper flows.
-- [API and config](docs/llm-wiki/api-and-config.md): HTTP paths, config fields, defaults, MCP tools, and helper flags.
+- [API and config](docs/llm-wiki/api-and-config.md): HTTP paths, config fields, defaults, and helper flags.
 - [Security model](docs/llm-wiki/security.md): trust boundaries, controls, and design limits.
 - [Diagrams](docs/llm-wiki/diagrams.md): Mermaid JS architecture and data flow diagrams.
 - [cmd-proxyd split plan](docs/llm-wiki/cmd-proxyd-split-plan.md): planned approval-gated command proxy, credential broker, master-managed queue, optional OpenBao provider adapter, and one-shot minions.
@@ -17,5 +17,5 @@
 - [README](README.md): setup, usage, config, and release notes.
 - [SECURITY.md](SECURITY.md): threat model, design limits, and reporting policy.
 - [AGENTS.md](AGENTS.md): code, test, language, and GitHub rules.
-- [MCP proxy deployment](deploy/README.md): proxy tools, config, image, and minion target.
+- [cmd-proxyd](https://github.com/suorcd/cmd-proxyd): separate approval-gated command proxy daemon.
 - [Helper NixOS docs](nix/README.md): helper setup and security notes.

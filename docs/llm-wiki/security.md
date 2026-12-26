@@ -91,8 +91,6 @@ The line carries the event name, request id, and source address.
 A decision line carries the action and the callback source address.
 The plugin logs no capability token and no claim value.
 Admin cancels log as decisions.
-The MCP proxy writes JSON audit lines for auth, request, poll, and read events.
-MCP audit logs never write a token, credential, reason, or claim value.
 
 ## Source and identity controls
 
@@ -127,41 +125,18 @@ The SSH target claim is not enforced by the certificate.
 The SSH role and CA policy must limit principals and lifetime.
 SSH key material stays in a private tmpfs directory and is removed on exit or signal.
 
-## MCP proxy security
-
-Each HTTP request needs a bearer credential.
-Identity comes from the credential, never from arguments.
-Credentials compare by SHA-256 in constant time.
-Each agent has allowed scopes and allowed path prefixes.
-`request_approval` requires one path in the allowlist and adds it as a claim.
-`read_secret` requires the exact approved path.
-One poll may be in flight for a handle.
-Handles expire at approval timeout plus 5 minutes.
-Expiry clears stored tokens and poll tokens.
-The agent never receives the enrollment token or issued token.
-The proxy config file and secret files have ownership and mode checks.
-The HTTP server has read header, read, write, and idle timeouts.
-The proxy rate limit applies to request, poll, and read calls.
-The default rate is 6 per minute to match the plugin agent bucket.
-
 ## Design limits
 
 - Pending state is in memory of one node.
 - The notification channel is the approver.
 - Claims are information, not a control.
-- The proxy holds all enrollment tokens.
-- The minion executor is a template only.
-- A live k3s cluster has not verified the proxy or minion manifests.
-- No real MCP client has verified interop.
+- The command proxy daemon is in a separate repository.
 
 ## Open security review issues
 
-- #158: Mermaid architecture and data flow docs.
 - #170: async poll refuses reviewer overrides.
 - #171: terminal async entries count toward pending caps.
-- #172: malformed minion image digests pass config load.
-- #173: minion Job labels are not validated.
 - #174: notifier fallback clients follow redirects.
 - #175: review page lacks cache and framing headers.
-- #176: proxy handles expire only on the next tool call.
 - #177: split plan for the `cmd-proxyd` command proxy.
+- #172, #173, and #176 moved to `suorcd/cmd-proxyd`.

@@ -9,6 +9,7 @@ Denial and timeout issue no token.
 Read [SECURITY.md](SECURITY.md) before you deploy it.
 Read the [LLM wiki](docs/llm-wiki/README.md) for compact architecture context.
 See the [Mermaid JS diagrams](docs/llm-wiki/diagrams.md) for the current flows.
+The command proxy daemon and MCP adapter live in [suorcd/cmd-proxyd](https://github.com/suorcd/cmd-proxyd).
 The alpha release has clear limits.
 The first release is v0.0.1-alpha.0.
 Without enrollment, `agent_id` is self-asserted.
@@ -430,7 +431,7 @@ Set `no_default_policy=true` to omit the default policy.
 Set `bind_to_source=true` to bind tokens to the source address.
 The mount or the scope can enable the binding.
 The token then works only from that source IP address.
-The MCP proxy token binds to the proxy address.
+A command proxy token binds to the proxy address.
 The prompt states that identity and group policies also apply.
 
 ## Structured claims

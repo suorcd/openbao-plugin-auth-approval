@@ -7,18 +7,18 @@ When code and docs disagree, trust the code and update the docs.
 ## Repository scope
 
 This repository contains the OpenBao approval plugin and its client tools.
-The repository will split into two projects.
+The command proxy daemon is in `suorcd/cmd-proxyd`.
 See [cmd-proxyd-split-plan.md](cmd-proxyd-split-plan.md) and issue #177.
 
 - The OpenBao plugin project keeps the optional auth plugin, helpers, and NixOS module.
-- The `cmd-proxyd` project owns the master, queue, minions, credential broker, provider interfaces, and MCP adapter.
+- The `suorcd/cmd-proxyd` project owns the master, queue, minions, credential broker, provider interfaces, and MCP adapter.
 - The OpenBao plugin is one optional approval and policy provider adapter. `cmd-proxyd` core must run without it.
 
 ## Pages
 
 - [architecture.md](architecture.md): components, storage, deployment, and code map.
 - [flows.md](flows.md): login, approval, review, poll, enrollment, scope, and notifier flows.
-- [api-and-config.md](api-and-config.md): HTTP paths, config fields, MCP tools, and helper flags.
+- [api-and-config.md](api-and-config.md): HTTP paths, config fields, defaults, and helper flags.
 - [security.md](security.md): trust boundaries, controls, limits, and review rules.
 - [diagrams.md](diagrams.md): Mermaid JS architecture and data flow diagrams.
 - [cmd-proxyd-split-plan.md](cmd-proxyd-split-plan.md): target architecture and split plan.
@@ -28,8 +28,6 @@ See [cmd-proxyd-split-plan.md](cmd-proxyd-split-plan.md) and issue #177.
 - Plugin code and tests: `plugin/`.
 - Plugin binary: `cmd/openbao-plugin-auth-approval/`.
 - Client helpers and tests: `cmd/bao-approval-helper/`.
-- MCP proxy code and tests: `cmd/bao-approval-mcp/`.
-- Deployment examples: `deploy/`.
 - NixOS module: `nix/`.
 - Threat model and limits: `SECURITY.md`.
 - Build, release, and toolchain: `flake.nix`, `.goreleaser.yml`, `.github/workflows/`.

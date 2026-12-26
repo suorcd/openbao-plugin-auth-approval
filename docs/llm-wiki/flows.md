@@ -91,18 +91,9 @@ Any mismatch refuses the login.
 7. An outbound failure returns one general error to the caller and logs the detail.
 8. A changed URL clears secrets bound to the old endpoint.
 
-## MCP proxy flow
+## Command proxy flow
 
-1. `/mcp` requires a bearer credential on each POST.
-2. The proxy hashes the credential and maps it to one agent in constant time.
-3. `request_approval` needs `scope`, `path`, and `reason`.
-4. The proxy checks allowed scopes and path prefixes, adds the path as a claim, and checks the per-agent rate limit.
-5. The proxy reserves a concurrency slot and logs in to the plugin with its file-held enrollment token.
-6. The proxy stores the poll token and path in a handle; the agent gets only the handle.
-7. `poll_approval` allows one poll in flight for each handle.
-8. `read_secret` requires the exact approved path, an approved handle, and a live token.
-9. The issued token and poll token stay inside the proxy.
-10. Handles expire at `expiresAt`; expiry clears stored tokens and releases pending slots once.
+The command proxy and MCP adapter flow moved to `suorcd/cmd-proxyd`.
 
 ## Helper flows
 
