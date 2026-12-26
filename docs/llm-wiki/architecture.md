@@ -2,6 +2,7 @@
 
 This page describes the current repository.
 It also names the planned `cmd-proxyd` boundary.
+The OpenBao plugin is an optional provider adapter for `cmd-proxyd`.
 See [diagrams.md](diagrams.md) for Mermaid JS views.
 
 ## Current components

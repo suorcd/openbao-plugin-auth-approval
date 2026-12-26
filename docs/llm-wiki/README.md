@@ -10,8 +10,9 @@ This repository contains the OpenBao approval plugin and its client tools.
 The repository will split into two projects.
 See [cmd-proxyd-split-plan.md](cmd-proxyd-split-plan.md) and issue #177.
 
-- The OpenBao plugin project keeps the auth plugin, helpers, and NixOS module.
-- The `cmd-proxyd` project owns the master, queue, minions, credential broker, and MCP adapter.
+- The OpenBao plugin project keeps the optional auth plugin, helpers, and NixOS module.
+- The `cmd-proxyd` project owns the master, queue, minions, credential broker, provider interfaces, and MCP adapter.
+- The OpenBao plugin is one optional approval and policy provider adapter. `cmd-proxyd` core must run without it.
 
 ## Pages
 

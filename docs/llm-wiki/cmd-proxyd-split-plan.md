@@ -5,11 +5,14 @@ No split code has moved yet.
 
 ## Decisions
 
-- The OpenBao plugin stays the policy source of truth.
-- OpenBao is the first approval and policy provider. It does not define the project name.
+- The OpenBao plugin is optional. `cmd-proxyd` core must build and run without it.
+- The OpenBao plugin is the first optional approval and policy provider adapter.
+- OpenBao does not define the project name or the core provider contract.
+- The `cmd-proxyd` core requires one approval and policy provider and one credential provider.
+- A plugin-free deployment needs a non-OpenBao approval provider and a non-OpenBao credential provider.
 - The new project is `cmd-proxyd`, an approval-gated command proxy daemon.
 - MCP is one adapter. HTTP and CLI adapters can follow.
-- Skills stay tied to provider scopes and policies.
+- Skills map to provider scopes and policies.
 - `cmd-proxyd` owns command proxying, approval coordination, credential brokerage, queueing, execution, and audit.
 - The master manages the queue and concurrency limits.
 - The master creates one Job for each command.
@@ -32,7 +35,7 @@ No split code has moved yet.
 `cmd-proxyd` provides these functions:
 
 - Proxy typed command requests from client adapters.
-- Coordinate approval with a provider. OpenBao is the first adapter.
+- Coordinate approval with an approval and policy provider.
 - Broker credentials for the minion. Never return a credential to the agent.
 - Queue one bounded task for each approved command.
 - Run one command in one one-shot minion.
@@ -45,6 +48,20 @@ The master holds the approved token and any target credential.
 The minion gets one task and one short-lived credential for one command.
 The master deletes the credential after the command.
 The agent gets only the handle and the bounded result.
+
+## Provider model
+
+`cmd-proxyd` core uses two provider interfaces:
+
+- The approval and policy provider returns a decision and a short-lived grant.
+- The credential provider resolves or exchanges the grant for a target credential.
+
+The OpenBao plugin is one optional approval and policy provider.
+The OpenBao adapter maps agent records, scopes, claims, policies, and limits to the core contract.
+The core must not import plugin code or require an OpenBao mount.
+A plugin-free deployment needs another approval provider and another credential provider.
+Examples are a config-backed local approval provider and OpenBao AppRole or OIDC auth.
+The OpenBao plugin repository remains a separate optional integration and helper toolset.
 
 ## Output logging
 
@@ -68,7 +85,7 @@ The exact redaction rules are an open decision.
 
 ## Project 1: OpenBao plugin
 
-Keep these parts in this repository:
+Keep these parts in this repository as the optional OpenBao integration:
 
 - `plugin/` and `cmd/openbao-plugin-auth-approval/`.
 - Enrollment, scopes, policies, claims, notifiers, review page, callback, and poll API.
@@ -76,16 +93,21 @@ Keep these parts in this repository:
 - Plugin-specific tests, release workflow, and docs.
 
 The plugin must not gain Kubernetes or executor dependencies.
-Each skill is backed by one OpenBao scope.
-The scope owns policies, claims, limits, and approval state.
-`cmd-proxyd` must not add its own skill permission list.
+The plugin is not a dependency of `cmd-proxyd` core.
+The plugin is the policy source of truth for OpenBao tokens only.
+In the OpenBao adapter, each skill is backed by one OpenBao scope.
+The scope owns policies, claims, limits, and approval state for OpenBao.
+`cmd-proxyd` must not add its own OpenBao skill permission list.
 
 ## Project 2: cmd-proxyd
 
 Move or build these parts in a new repository:
 
-- The `cmd-proxyd` master daemon and its provider adapters.
-- The OpenBao approval and policy provider adapter.
+- The `cmd-proxyd` master daemon and its provider interfaces.
+- The provider-neutral approval and policy contract.
+- The provider-neutral credential provider contract.
+- The optional OpenBao approval and policy provider adapter.
+- The OpenBao plugin client in the adapter.
 - Thin frontend adapters. MCP is the first adapter.
 - The generic `execute` tool and its typed operations.
 - The master-managed queue and concurrency limits.
@@ -95,6 +117,7 @@ Move or build these parts in a new repository:
 - Request, command, decision, and result audit logs.
 - The proxy and minion deployments, RBAC, NetworkPolicies, and images.
 - `cmd-proxyd` architecture and data flow diagrams.
+- At least one non-OpenBao approval provider and one non-OpenBao credential provider.
 
 Keep the master and minion in one project at first.
 They share the task protocol, images, and Job lifecycle.
@@ -102,9 +125,11 @@ They share the task protocol, images, and Job lifecycle.
 ## Contracts
 
 - Define a provider-neutral approval and policy interface.
-- Define a provider-neutral credential broker interface.
-- Keep the OpenBao approval API adapter as the first provider adapter.
-- Define a versioned OpenBao approval API contract.
+- Define a provider-neutral credential provider interface.
+- Ship the OpenBao approval API adapter as one optional provider adapter.
+- Define a versioned OpenBao approval API contract for that adapter.
+- The core must run with a non-OpenBao provider.
+- The core must refuse to start with no approval provider or no credential provider.
 - Use HTTP and JSON between projects. Do not share Go internals.
 - Define claim names, scope names, required claims, and token metadata.
 - Define how a provider scope maps to one typed skill.
@@ -130,33 +155,37 @@ They share the task protocol, images, and Job lifecycle.
 9. The master deletes the secret and Job after result, failure, or deadline.
 10. A failed job does not retry with a spent credential. A new approval is needed.
 
-## Skills tied to OpenBao
+## Skills and provider scopes
 
-- An OpenBao scope defines who may request the operation, required claims, policy, TTL, and token uses.
-- `cmd-proxyd` config maps one OpenBao scope to one typed executor.
+- A provider scope defines who may request the operation, required claims, policy, TTL, and token uses.
+- `cmd-proxyd` config maps one provider scope to one typed executor.
+- In the OpenBao adapter, the provider scope is an OpenBao scope.
 - The agent cannot choose an image, type, or scope outside its grants.
 - The approver sees the typed operation, exact command arguments, path, and claims.
 - `cmd-proxyd` refuses a scope with no executor and an executor with no scope grant.
-- Skill definitions belong to the OpenBao approval policy boundary, not to agent arguments.
+- Skill definitions belong to the provider policy boundary, not to agent arguments.
 
 ## Migration steps
 
-1. Fix open plugin bugs #170, #171, #174, and #175 in this repository first.
-2. Write the versioned API contracts and decision record.
+1. Fix open plugin bugs #170, #171, #174, and #175 in the optional plugin repository.
+2. Write the provider-neutral approval, credential, and skill contracts and decision record.
 3. Create the new `cmd-proxyd` project and copy the MCP proxy code, tests, manifests, and images.
 4. Move issues #172, #173, and #176 to the new project.
 5. Split issue #158: plugin diagrams stay here, and `cmd-proxyd` and minion diagrams go to the new project.
 6. Build the `cmd-proxyd` core with an in-process fake executor and contract tests.
 7. Build the one-shot `cmd-proxyd-minion` runtime and typed operation images.
 8. Build the master Job queue, secret lifecycle, result capture, and reconciler.
-9. Build the approval and credential provider adapters.
-10. Build the audit log and output policy controls.
-11. Test with a fake Kubernetes API and then a live test cluster.
-12. Release the new project.
-13. Remove `cmd/bao-approval-mcp` and MCP deployment docs from this repository.
+9. Build the optional OpenBao approval and policy provider adapter.
+10. Build at least one non-OpenBao approval provider and credential provider.
+11. Build the audit log and output policy controls.
+12. Test with a fake Kubernetes API and then a live test cluster.
+13. Release the new project.
+14. Remove `cmd/bao-approval-mcp` and MCP deployment docs from this repository.
 
 ## Open decisions
 
+- Choose the first non-OpenBao approval provider and credential provider pair.
+- Choose whether the OpenBao adapter is enabled by default.
 - Choose whether a skill maps only by scope name or by an explicit scope field.
 - Choose the minion result channel. Pod logs are simple but bounded.
 - Decide whether `bind_to_source` gains an allowed-CIDR list in the plugin.

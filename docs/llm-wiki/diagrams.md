@@ -180,6 +180,8 @@ sequenceDiagram
 - The current executor runs inside the MCP proxy process.
 - The minion Job manifest is a template only in the current tree.
 - The `cmd-proxyd` flow is the planned architecture in issue #177.
+- The OpenBao plugin is one optional approval and policy provider.
+- The core needs one approval provider and one credential provider.
 - The master holds approved tokens and target credentials.
 - The minion gets one task and one short-lived credential.
 - Output logging follows the scope policy. The default is metadata only.
