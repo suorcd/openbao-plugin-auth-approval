@@ -12,8 +12,13 @@ func TestReleasePathBuildsTestsAndSigns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(cross), "bao-approval-mcp") {
-		t.Fatal("cross-build.sh does not build bao-approval-mcp")
+	for _, want := range []string{"openbao-plugin-auth-approval", "bao-approval-helper"} {
+		if !strings.Contains(string(cross), want) {
+			t.Fatalf("cross-build.sh does not build %s", want)
+		}
+	}
+	if strings.Contains(string(cross), "bao-approval-mcp") {
+		t.Fatal("cross-build.sh still builds moved bao-approval-mcp")
 	}
 	release, err := os.ReadFile("../../.github/workflows/release.yml")
 	if err != nil {

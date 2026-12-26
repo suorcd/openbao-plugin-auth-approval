@@ -23,10 +23,8 @@ The notification channel is the approver.
 A reader of the channel can approve or deny a request.
 Claims are information, not a control.
 The approver sees caller values. A helper must enforce them.
-The MCP proxy holds all enrollment tokens for its agents.
-A proxy compromise can impersonate each agent.
-The minion executor is a template only.
-No live cluster has verified it.
+The command proxy daemon is in the separate `agent-proxyd/proxyd` repository.
+The OpenBao plugin is optional for that daemon.
 
 ## What a human decision gates
 
@@ -142,7 +140,7 @@ Set it on the mount or on a scope.
 The token then works only from that source IP address.
 An IPv4 source gets a /32. An IPv6 source gets a /128.
 The login fails if the source is not an IP address.
-The MCP proxy token binds to the proxy address.
+A command proxy token binds to the proxy address.
 The proxy spends the token itself, so the binding works.
 
 ## Audit logs

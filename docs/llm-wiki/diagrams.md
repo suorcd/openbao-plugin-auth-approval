@@ -1,7 +1,7 @@
 # Architecture and data flow diagrams
 
-This page holds the Mermaid JS diagrams for the repository.
-The target gateway and minion view is planned. It is marked as planned.
+This page holds the Mermaid JS diagrams for the plugin repository.
+The command proxy and minion diagrams live in `agent-proxyd/proxyd`.
 
 ## Component architecture
 
@@ -17,10 +17,6 @@ flowchart LR
   Approver -->|direct action| OpenBao
   OpenBao -->|approved token| Agent
   Helper[bao-approval-helper] -->|login, sign, creds| OpenBao
-  MCP[bao-approval-mcp proxy] -->|login, poll| OpenBao
-  MCP -->|approved token stays inside| MCP
-  MCP -->|Audit log| Audit[(Proxy audit stream)]
-  MinionTemplate[Minion Job template: planned executor] -.-> MCP
 ```
 
 ## Login approval flow
@@ -122,54 +118,14 @@ flowchart LR
 flowchart TD
   Flake[Nix flake] --> PluginPkg[Plugin binary]
   Flake --> HelperPkg[Helper binary]
-  Flake --> MCPPkg[MCP proxy binary and image]
   Flake --> Module[NixOS helper module]
   Module --> PrivCfg["/etc/bao-approval-helper/config.json mode 0400"]
   Module --> AgentCfg["/etc/bao-approval-helper/agent.json mode 0444"]
   Module --> Doas[doas rule for priv helper]
-  MCPPkg --> K3s[Kubernetes Deployment and Service]
-  K3s --> NetPol[NetworkPolicy: agent pods and OpenBao only]
-  K3s --> Secret["Secret mount: fsGroup 65534, mode 0440"]
-  K3s -.-> MinionTemplate["Minion Job template: planned one-shot executor"]
-```
-
-## Planned gateway and one-shot minion flow
-
-```mermaid
-sequenceDiagram
-  participant A as Agent
-  participant G as Gateway master
-  participant P as OpenBao approval plugin
-  participant Q as Master task queue
-  participant K as Kubernetes Job API
-  participant M as One-shot minion
-  participant T as Target or OpenBao
-
-  A->>G: execute(scope, typed operation, args)
-  G->>P: login(agent_id, agent_token, scope, claims)
-  P-->>G: pending request id and poll token
-  G->>P: poll until decision
-  alt Approved
-    P-->>G: approved token in master only
-    G->>Q: enqueue one bounded task
-    Q->>K: create one Job, one short-lived secret, one deadline
-    K->>M: start one minion pod
-    M->>M: read one task and one token
-    M->>T: run one command
-    T-->>M: output and exit code
-    M-->>G: bounded result through pod logs or result channel
-    G->>K: delete secret and Job after result or deadline
-    G-->>A: result only, never the token
-  else Denied or expired
-    P-->>G: denial or expiry
-    G-->>A: failure
-  end
 ```
 
 ## Diagram notes
 
-- The current executor runs inside the MCP proxy process.
-- The minion Job manifest is a template only in the current tree.
-- The gateway flow is the planned architecture in issue #177.
+- The command proxy and minion diagrams are in `agent-proxyd/proxyd`.
 - Pending state is memory of one node.
 - Notifier and callback URLs require HTTPS except on loopback.
