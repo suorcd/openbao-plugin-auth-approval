@@ -1,7 +1,7 @@
 # Architecture and data flow diagrams
 
 This page holds the Mermaid JS diagrams for the plugin repository.
-The command proxy and minion diagrams live in `suorcd/cmd-proxyd`.
+The command proxy and minion diagrams live in `agent-proxyd/proxyd`.
 
 ## Component architecture
 
@@ -126,6 +126,6 @@ flowchart TD
 
 ## Diagram notes
 
-- The command proxy and minion diagrams are in `suorcd/cmd-proxyd`.
+- The command proxy and minion diagrams are in `agent-proxyd/proxyd`.
 - Pending state is memory of one node.
 - Notifier and callback URLs require HTTPS except on loopback.

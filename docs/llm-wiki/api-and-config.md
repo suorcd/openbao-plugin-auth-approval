@@ -139,7 +139,7 @@ The outbound client uses TLS 1.2 minimum and refuses redirects.
 
 ## Command proxy config
 
-The command proxy config and MCP tools moved to `suorcd/cmd-proxyd`.
+The command proxy config and MCP tools moved to `agent-proxyd/proxyd`.
 
 ## Helper config and flags
 

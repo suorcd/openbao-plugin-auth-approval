@@ -7,7 +7,7 @@ import (
 	"github.com/openbao/openbao/api/v2"
 	"github.com/openbao/openbao/sdk/v2/plugin"
 
-	approval "github.com/suorcd/openbao-plugin-auth-approval/plugin"
+	approval "github.com/agent-proxyd/openbao-plugin-auth-approval/plugin"
 )
 
 // version is stamped by GoReleaser and flake.nix via

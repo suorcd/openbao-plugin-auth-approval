@@ -1,57 +1,57 @@
-# cmd-proxyd split plan
+# proxyd split plan
 
 This page records the plan in issue #177.
-The first move is complete. The new repository `suorcd/cmd-proxyd` holds the former MCP proxy.
+The first move is complete. The new repository `agent-proxyd/proxyd` holds the Rust rewrite of the former MCP proxy.
 
 ## Decisions
 
-- The OpenBao plugin is optional. `cmd-proxyd` core must build and run without it.
+- The OpenBao plugin is optional. `proxyd-cmd` core must build and run without it.
 - The OpenBao plugin is the first optional approval and policy provider adapter.
 - OpenBao does not define the project name or the core provider contract.
-- The `cmd-proxyd` core requires one approval and policy provider and one credential provider.
+- The `proxyd-cmd` core requires one approval and policy provider and one credential provider.
 - A plugin-free deployment needs a non-OpenBao approval provider and a non-OpenBao credential provider.
-- The new project is `cmd-proxyd`, an approval-gated command proxy daemon.
+- The suite is `proxyd`. The first service is `proxyd-cmd`, an approval-gated command proxy daemon.
+- The suite focuses on approval-gated command execution. A future `proxyd-request` service is separate.
 - MCP is one adapter. HTTP and CLI adapters can follow.
 - Skills map to provider scopes and policies.
-- `cmd-proxyd` owns command proxying, approval coordination, credential brokerage, queueing, execution, and audit.
+- `proxyd-cmd` owns command proxying, approval coordination, credential brokerage, queueing, execution, and audit.
 - The master manages the queue and concurrency limits.
 - The master creates one Job for each command.
 - Each minion runs one command, returns a bounded result, and exits.
 - The agent never sees a token or credential.
 - The master logs requests, commands, decisions, and results. The output log policy is open.
+- The plugin repository is MIT. The `proxyd` repository is AGPL-3.0-or-later with a CLA for a commercial option.
+- One repository holds the suite now. Split a service later only for a real ownership or release boundary.
 
 ## Naming
 
-- Repository: `suorcd/cmd-proxyd`.
-- Go module: `github.com/suorcd/cmd-proxyd`.
-- Master binary and service: `cmd-proxyd`.
-- Worker binary: `cmd-proxyd-minion`.
-- Images: `cmd-proxyd` and `cmd-proxyd-minion-<skill>`.
-- Future CLI: `cmd-proxyctl`.
-- Use `cmd-proxyd` for the project. Do not use `gateway` as a synonym.
+- GitHub org: `agent-proxyd`.
+- Suite repository: `agent-proxyd/proxyd`.
+- Workspace crates: `proxyd-core`, `proxyd-cmd`, `proxyd-provider-openbao`.
+- Master binary and service: `proxyd-cmd`.
+- Worker binary: `proxyd-minion`.
+- Images: `proxyd-cmd` and `proxyd-minion-<skill>`.
+- Future service: `proxyd-request`.
+- Future CLI: `proxydctl`.
+- Plugin repository: `agent-proxyd/openbao-plugin-auth-approval`.
+- Plugin binary: `openbao-plugin-auth-approval`.
+- Use `proxyd` for the suite. Do not use `gateway` as a synonym.
 
-## Scope
+## Current state
 
-`cmd-proxyd` provides these functions:
-
-- Proxy typed command requests from client adapters.
-- Coordinate approval with an approval and policy provider.
-- Broker credentials for the minion. Never return a credential to the agent.
-- Queue one bounded task for each approved command.
-- Run one command in one one-shot minion.
-- Return exit code, stdout, stderr, truncation flags, and failure reason.
-- Log request, decision, credential issue, job, command, result, and cleanup events.
-- Cancel work, enforce deadlines, and remove orphan Jobs and secrets.
-- Expose status, history, metrics, health, and audit export.
-
-The master holds the approved token and any target credential.
-The minion gets one task and one short-lived credential for one command.
-The master deletes the credential after the command.
-The agent gets only the handle and the bounded result.
+- `agent-proxyd/proxyd` has a Rust workspace with `proxyd-core`, `proxyd-cmd`, and `proxyd-provider-openbao`.
+- The Rust master ports the current MCP proxy tools: `request_approval`, `poll_approval`, and `read_secret`.
+- The current alpha master still speaks MCP only.
+- The current alpha master still requires the OpenBao approval plugin.
+- The executor runs in the master process.
+- `proxyd-core` has a minion Job manifest template and catalog types.
+- No code creates Jobs, manages a queue, or collects minion results yet.
+- No provider-neutral non-OpenBao approval or credential provider exists yet.
+- No output audit policy exists yet.
 
 ## Provider model
 
-`cmd-proxyd` core uses two provider interfaces:
+`proxyd-cmd` core uses two provider interfaces:
 
 - The approval and policy provider returns a decision and a short-lived grant.
 - The credential provider resolves or exchanges the grant for a target credential.
@@ -72,19 +72,6 @@ A scope policy can enable encrypted output storage.
 Encrypted output storage needs retention and access controls.
 The exact redaction rules are an open decision.
 
-## Initial state of cmd-proxyd
-
-- The new repository starts with the former `cmd/bao-approval-mcp/` code under `cmd/cmd-proxyd/`.
-- The Go module path is `github.com/suorcd/cmd-proxyd`.
-- The current alpha master still speaks MCP only.
-- Its executor interface has only `ReadSecret(token, path)`.
-- Its default and only active executor is `inProcessExecutor`.
-- `executor.go` has a minion Job manifest template and catalog types.
-- No code creates Jobs, dispatches commands, collects results, or manages a pool.
-- The agent does not get the token today, but the operation set is narrow.
-- The master holds the issued token in memory.
-- No provider-neutral core, credential broker, generic command queue, or output audit policy exists yet.
-
 ## Project 1: OpenBao plugin
 
 Keep these parts in this repository as the optional OpenBao integration:
@@ -94,19 +81,19 @@ Keep these parts in this repository as the optional OpenBao integration:
 - `cmd/bao-approval-helper/` and the NixOS helper module.
 - Plugin-specific tests, release workflow, and docs.
 
-The MCP proxy code and MCP deployment manifests moved to `suorcd/cmd-proxyd`.
+The MCP proxy code and MCP deployment manifests moved to `agent-proxyd/proxyd`.
 The plugin must not gain Kubernetes or executor dependencies.
-The plugin is not a dependency of `cmd-proxyd` core.
+The plugin is not a dependency of `proxyd-cmd` core.
 The plugin is the policy source of truth for OpenBao tokens only.
 In the OpenBao adapter, each skill is backed by one OpenBao scope.
 The scope owns policies, claims, limits, and approval state for OpenBao.
-`cmd-proxyd` must not add its own OpenBao skill permission list.
+`proxyd-cmd` must not add its own OpenBao skill permission list.
 
-## Project 2: cmd-proxyd
+## Project 2: proxyd
 
-The new repository has these parts or will add them:
+The workspace holds these parts or will add them:
 
-- The `cmd-proxyd` master daemon and its provider interfaces.
+- The `proxyd-cmd` master daemon and its provider interfaces.
 - The provider-neutral approval and policy contract.
 - The provider-neutral credential provider contract.
 - The optional OpenBao approval and policy provider adapter.
@@ -115,14 +102,14 @@ The new repository has these parts or will add them:
 - The generic `execute` tool and its typed operations.
 - The master-managed queue and concurrency limits.
 - The credential broker and credential redaction rules.
-- The one-shot `cmd-proxyd-minion` runtime and images.
+- The one-shot `proxyd-minion` runtime and images.
 - Kubernetes Job and secret creation, result collection, timeout, cancellation, and cleanup.
 - Request, command, decision, and result audit logs.
 - The proxy and minion deployments, RBAC, NetworkPolicies, and images.
-- `cmd-proxyd` architecture and data flow diagrams.
+- `proxyd` architecture and data flow diagrams.
 - At least one non-OpenBao approval provider and one non-OpenBao credential provider.
 
-Keep the master and minion in one project at first.
+Keep the master and minion in one workspace at first.
 They share the task protocol, images, and Job lifecycle.
 
 ## Contracts
@@ -161,24 +148,24 @@ They share the task protocol, images, and Job lifecycle.
 ## Skills and provider scopes
 
 - A provider scope defines who may request the operation, required claims, policy, TTL, and token uses.
-- `cmd-proxyd` config maps one provider scope to one typed executor.
+- `proxyd-cmd` config maps one provider scope to one typed executor.
 - In the OpenBao adapter, the provider scope is an OpenBao scope.
 - The agent cannot choose an image, type, or scope outside its grants.
 - The approver sees the typed operation, exact command arguments, path, and claims.
-- `cmd-proxyd` refuses a scope with no executor and an executor with no scope grant.
+- `proxyd-cmd` refuses a scope with no executor and an executor with no scope grant.
 - Skill definitions belong to the provider policy boundary, not to agent arguments.
 
 ## Migration steps
 
 1. Fix open plugin bugs #170, #171, #174, and #175 in the optional plugin repository.
 2. Write the provider-neutral approval, credential, and skill contracts and decision record.
-3. Done: Create `suorcd/cmd-proxyd` and move the MCP proxy code, tests, manifests, and images.
-4. Done: Move issues #172, #173, and #176 to `suorcd/cmd-proxyd`.
-5. Done: Move the `cmd-proxyd` and minion diagrams to the new project. Plugin diagrams stay here.
-6. Build the `cmd-proxyd` core with an in-process fake executor and contract tests.
-7. Build the one-shot `cmd-proxyd-minion` runtime and typed operation images.
-8. Build the master Job queue, secret lifecycle, result capture, and reconciler.
-9. Build the optional OpenBao approval and policy provider adapter.
+3. Done: Create `agent-proxyd/proxyd` and move the MCP proxy code, tests, manifests, and images.
+4. Done: Recreate issues for malformed digest, label validation, and handle expiry in `agent-proxyd/proxyd`.
+5. Done: Move the `proxyd` and minion diagrams to `proxyd` docs. Plugin diagrams stay here.
+6. Done: Rewrite the imported MCP proxy baseline in Rust with strict safety guardrails.
+7. Build the `proxyd-cmd` core with a fake provider and contract tests.
+8. Build the one-shot `proxyd-minion` runtime and typed operation images.
+9. Build the master Job queue, secret lifecycle, result capture, and reconciler.
 10. Build at least one non-OpenBao approval provider and credential provider.
 11. Build the audit log and output policy controls.
 12. Test with a fake Kubernetes API and then a live test cluster.

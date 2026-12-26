@@ -23,7 +23,7 @@ The notification channel is the approver.
 A reader of the channel can approve or deny a request.
 Claims are information, not a control.
 The approver sees caller values. A helper must enforce them.
-The command proxy daemon is in the separate `suorcd/cmd-proxyd` repository.
+The command proxy daemon is in the separate `agent-proxyd/proxyd` repository.
 The OpenBao plugin is optional for that daemon.
 
 ## What a human decision gates

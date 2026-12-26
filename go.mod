@@ -1,4 +1,4 @@
-module github.com/suorcd/openbao-plugin-auth-approval
+module github.com/agent-proxyd/openbao-plugin-auth-approval
 
 go 1.27.3
 

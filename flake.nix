@@ -41,7 +41,7 @@
             doCheck = false;
             meta = with pkgs.lib; {
               description = "Client helpers for human-approved OpenBao tokens";
-              homepage = "https://github.com/suorcd/openbao-plugin-auth-approval";
+              homepage = "https://github.com/agent-proxyd/openbao-plugin-auth-approval";
               license = licenses.mit;
               maintainers = [ ];
             };
@@ -151,7 +151,7 @@
 
               meta = with pkgs.lib; {
                 description = "OpenBao auth plugin for human-in-the-loop approval of agent logins";
-                homepage = "https://github.com/suorcd/openbao-plugin-auth-approval";
+                homepage = "https://github.com/agent-proxyd/openbao-plugin-auth-approval";
                 license = licenses.mit;
                 maintainers = [ ];
               };

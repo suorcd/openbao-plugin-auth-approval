@@ -138,5 +138,5 @@ SSH key material stays in a private tmpfs directory and is removed on exit or si
 - #171: terminal async entries count toward pending caps.
 - #174: notifier fallback clients follow redirects.
 - #175: review page lacks cache and framing headers.
-- #177: split plan for the `cmd-proxyd` command proxy.
-- #172, #173, and #176 moved to `suorcd/cmd-proxyd`.
+- #177: split plan for the `proxyd-cmd` command proxy.
+- #172, #173, and #176 moved to `agent-proxyd/proxyd`.

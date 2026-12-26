@@ -7,12 +7,13 @@ When code and docs disagree, trust the code and update the docs.
 ## Repository scope
 
 This repository contains the OpenBao approval plugin and its client tools.
-The command proxy daemon is in `suorcd/cmd-proxyd`.
-See [cmd-proxyd-split-plan.md](cmd-proxyd-split-plan.md) and issue #177.
+It is at `agent-proxyd/openbao-plugin-auth-approval` and uses the MIT license.
+The `proxyd` suite is in `agent-proxyd/proxyd` and uses AGPL-3.0-or-later.
+See [proxyd-split-plan.md](proxyd-split-plan.md), [proxyd-migration.md](proxyd-migration.md), and issue #177.
 
 - The OpenBao plugin project keeps the optional auth plugin, helpers, and NixOS module.
-- The `suorcd/cmd-proxyd` project owns the master, queue, minions, credential broker, provider interfaces, and MCP adapter.
-- The OpenBao plugin is one optional approval and policy provider adapter. `cmd-proxyd` core must run without it.
+- The `agent-proxyd/proxyd` project owns the master, queue, minions, credential broker, provider interfaces, and MCP adapter.
+- The OpenBao plugin is one optional approval and policy provider adapter. `proxyd-cmd` core must run without it.
 
 ## Pages
 
@@ -21,7 +22,8 @@ See [cmd-proxyd-split-plan.md](cmd-proxyd-split-plan.md) and issue #177.
 - [api-and-config.md](api-and-config.md): HTTP paths, config fields, defaults, and helper flags.
 - [security.md](security.md): trust boundaries, controls, limits, and review rules.
 - [diagrams.md](diagrams.md): Mermaid JS architecture and data flow diagrams.
-- [cmd-proxyd-split-plan.md](cmd-proxyd-split-plan.md): target architecture and split plan.
+- [proxyd-split-plan.md](proxyd-split-plan.md): target architecture and split plan.
+- [proxyd-migration.md](proxyd-migration.md): changes, naming, Rust, focus, and license reasons.
 
 ## Source of truth
 

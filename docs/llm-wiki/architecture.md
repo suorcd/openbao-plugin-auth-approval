@@ -1,7 +1,7 @@
 # Architecture
 
 This page describes the current repository.
-The command proxy daemon is in `suorcd/cmd-proxyd`.
+The `proxyd` suite is in `agent-proxyd/proxyd`.
 The OpenBao plugin is an optional provider adapter for that daemon.
 See [diagrams.md](diagrams.md) for Mermaid JS views.
 

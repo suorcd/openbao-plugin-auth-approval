@@ -93,7 +93,7 @@ Any mismatch refuses the login.
 
 ## Command proxy flow
 
-The command proxy and MCP adapter flow moved to `suorcd/cmd-proxyd`.
+The command proxy and MCP adapter flow moved to `agent-proxyd/proxyd`.
 
 ## Helper flows
 

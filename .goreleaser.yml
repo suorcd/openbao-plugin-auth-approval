@@ -93,5 +93,5 @@ release:
     ```
   footer: |
     {{- if .PreviousTag }}
-    **Full Changelog**: https://github.com/suorcd/openbao-plugin-auth-approval/compare/{{ .PreviousTag }}...{{ .Tag }}
+    **Full Changelog**: https://github.com/agent-proxyd/openbao-plugin-auth-approval/compare/{{ .PreviousTag }}...{{ .Tag }}
     {{- end }}
